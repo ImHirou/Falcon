@@ -319,6 +319,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         gl::CullFace(gl::BACK);
         for (const VisibleSection& v : visible_) drawSection(v, false);
         iris_->runDeferred();
+        gl::BindVertexArray(arenaVao_);
         gl::Enable(gl::BLEND);
         gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
         if (iris_->useTerrain(true)) {
