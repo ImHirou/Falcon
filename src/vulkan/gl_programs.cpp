@@ -526,6 +526,11 @@ void Uniform2f(GLint location, GLfloat x, GLfloat y) {
     writeUniform(location, v, sizeof v);
 }
 
+void Uniform2i(GLint location, GLint x, GLint y) {
+    const GLint v[2] = {x, y};
+    writeUniform(location, v, sizeof v);
+}
+
 void Uniform3f(GLint location, GLfloat x, GLfloat y, GLfloat z) {
     const GLfloat v[3] = {x, y, z};
     writeUniform(location, v, sizeof v);

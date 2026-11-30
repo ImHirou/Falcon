@@ -1,5 +1,6 @@
 #pragma once
 
+#include "falcon/text/styled_text.hpp"
 #include "falcon/world/item_registry.hpp"
 
 #include <algorithm>
@@ -14,7 +15,7 @@ struct ItemStack {
     Item item = Item::Air;
     int count = 0;
     int damage = 0;           // wear (the damage component), 0..maxDamage
-    std::string customName;   // an anvil name: shown in italics
+    StyledText customName;    // an anvil name or a server's custom_name: shown in italics, with the colours it was sent with
     std::string components;   // other components as the game wrote them (SNBT); "" for none
     std::string variantName;  // the name those components give it ("Potion of Healing"); not part of what makes stacks alike
     bool charged = false;     // a crossbow with something loaded (the charged_projectiles component is there and not empty); not part of what makes stacks alike

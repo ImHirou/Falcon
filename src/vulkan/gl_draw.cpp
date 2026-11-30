@@ -309,6 +309,9 @@ void Disable(GLenum cap) {
     }
 }
 
+void Enablei(GLenum, GLuint) {}
+void Disablei(GLenum, GLuint) {}
+
 void BlendFuncSeparate(GLenum srcRgb, GLenum dstRgb, GLenum srcAlpha, GLenum dstAlpha) {
     GlState& s = gls();
     s.blendSrcRgb = srcRgb;
@@ -319,6 +322,7 @@ void BlendFuncSeparate(GLenum srcRgb, GLenum dstRgb, GLenum srcAlpha, GLenum dst
 
 void DepthFunc(GLenum func) { gls().depthFunc = func; }
 void DepthMask(GLboolean flag) { gls().depthMask = flag != 0; }
+void DepthRange(double, double) {}
 void CullFace(GLenum mode) { gls().cullMode = mode; }
 void FrontFace(GLenum mode) { gls().frontFace = mode; }
 

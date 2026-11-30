@@ -1,4 +1,5 @@
 #include "falcon/game/title_screen.hpp"
+#include "falcon/version.hpp"
 
 #include "falcon/game/join_multiplayer_screen.hpp"
 #include "falcon/game/language_screen.hpp"
@@ -69,7 +70,8 @@ TitleScreen::TitleScreen(ScreenNavigator& navigator, ScreenServices& services,
 }
 
 void TitleScreen::init() {
-    footerText_ = "not affiliated with Mojang";
+    // One line: the footer is drawn by text() as a single run (a newline in it comes out as a missing glyph), and the row above it is the Quit button.
+    footerText_ = std::string("Falcon ") + FALCON_VERSION_STRING + " - Not affiliated with Mojang Synergies AB";
     const TitleScreenLayout l = computeTitleScreenLayout(width_, height_, font().width(footerText_));
     footerX_ = l.copyrightX;
     footerY_ = l.copyrightY;

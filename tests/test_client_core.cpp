@@ -555,7 +555,7 @@ void test_world_save() {
     save.player.selectedSlot = 4;
     save.player.gameType = 0;
     falcon::ItemStack pick(falcon::itemRegistry().find("stone").value(), 42);
-    pick.customName = "Rocky";
+    pick.customName = falcon::parseLegacyFormatting("Rocky");
     save.player.inventory.emplace_back(4, pick);
     falcon::ItemEntity lying;
     lying.stack = falcon::ItemStack(falcon::itemRegistry().find("dirt").value(), 3);
@@ -576,7 +576,7 @@ void test_world_save() {
     CHECK(falcon::readWorldSave(file, loaded, loadedEdits, registry, error) && error.empty());
     CHECK(loaded.hasPlayer && loaded.player.x == 12.5 && loaded.player.z == -3.25 && loaded.player.yaw == 135.0f && loaded.player.health == 13.0f && loaded.player.food == 17);
     CHECK(loaded.player.selectedSlot == 4 && loaded.player.inventory.size() == 1 && loaded.player.inventory[0].first == 4);
-    CHECK(loaded.player.inventory[0].second.count == 42 && loaded.player.inventory[0].second.customName == "Rocky");
+    CHECK(loaded.player.inventory[0].second.count == 42 && falcon::plainText(loaded.player.inventory[0].second.customName) == "Rocky");
     CHECK(loaded.items.size() == 1 && loaded.items[0].stack.count == 3 && loaded.items[0].age == 77 && loaded.items[0].pickupDelay == 9 && loaded.items[0].y == 64.0);
     CHECK(loadedEdits.size() == 3);
     // A world that was never saved says nothing; a damaged file falls back on the spare, and with no spare says so.

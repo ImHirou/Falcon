@@ -51,6 +51,25 @@ struct ModProject {
     std::vector<std::string> categories;  // every category it is filed under, the extra ones too
 };
 
+// One shader pack of a search, as Modrinth (https://modrinth.com) lists it.
+struct ShaderListing {
+    std::string projectId, slug, title, description, author, iconUrl;
+    std::int64_t downloads = 0;
+    std::vector<std::string> categories;  // "shader", "optifine", "iris" ...
+};
+
+struct ShaderSearchPage {
+    std::vector<ShaderListing> hits;
+    int offset = 0, limit = 0, total = 0;
+};
+
+struct ShaderQuery {
+    std::string text;         // empty: the most downloaded
+    std::string gameVersion;  // "26.3": only shaders that list it
+    int offset = 0;
+    int limit = 20;
+};
+
 struct InstalledMod {
     std::string projectId, title, versionNumber, loader, file, sha1;
 };
@@ -62,6 +81,7 @@ public:
     explicit Modrinth(HttpClient& http, std::string apiBase = "https://api.modrinth.com");
 
     [[nodiscard]] Result<ModSearchPage> search(const ModQuery& query);
+    [[nodiscard]] Result<ShaderSearchPage> searchShaders(const ShaderQuery& query);
     // The pictures as "data:image/...;base64,..." addresses (the page may not load anything from the network itself), in the order of `urls`; "" where there is none. Fetched side by side, remembered.
     [[nodiscard]] std::vector<std::string> icons(const std::vector<std::string>& urls);
     // The newest release (else the newest version) of the project for the game version, with its .jar (the one marked primary when there are several).
@@ -76,8 +96,10 @@ public:
 
     // ---- pure parts, exposed for the tests ----
     [[nodiscard]] std::string searchUrl(const ModQuery& query) const;
+    [[nodiscard]] std::string searchShadersUrl(const ShaderQuery& query) const;
     [[nodiscard]] std::string versionsUrl(const std::string& projectId, const std::string& gameVersion, const std::string& loader) const;
     [[nodiscard]] static Result<ModSearchPage> parseSearch(const std::string& json);
+    [[nodiscard]] static Result<ShaderSearchPage> parseShaderSearch(const std::string& json);
     [[nodiscard]] static Result<ModFile> pickFile(const std::string& versionsJson, const std::string& projectId);
     // One project (GET /v2/project/{id}) or a list of them (GET /v2/projects?ids=[...]).
     [[nodiscard]] static Result<std::vector<ModProject>> parseProjects(const std::string& json);

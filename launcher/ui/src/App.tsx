@@ -11,7 +11,11 @@ import { falconLogo } from './logo';
 
 export default function App() {
   const state = useLauncher();
-  const [page, setPage] = useState<Page>(() => (window.location.hash === '#settings' ? 'settings' : 'home'));
+  const [page, setPage] = useState<Page>(() => {
+    const hash = window.location.hash;
+    if (hash === '#settings') return 'settings';
+    return 'home';
+  });
   const phase = state?.phase ?? 'boot';
 
   // Signing out (or in again) starts from the home page.
@@ -40,7 +44,13 @@ export default function App() {
         <TitleBar />
         <div className="body">
           <Sidebar page={page} onPage={setPage} account={state.account} running={state.game.status === 'running'} />
-          <div className="content">{page === 'home' ? <InstancePage state={state} /> : <SettingsPage state={state} />}</div>
+          <div className="content">
+            {page === 'home' ? (
+              <InstancePage state={state} />
+            ) : (
+              <SettingsPage state={state} />
+            )}
+          </div>
         </div>
       </div>
     );

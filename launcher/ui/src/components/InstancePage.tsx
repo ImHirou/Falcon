@@ -2,14 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { call } from '../bridge';
 import { buyUrl, dashedUuid, formatBytes, profileUrl } from '../format';
-import { Box, Check, Copy, Cpu, Download, External, Folder, Play, Refresh, ShieldAlert, Spinner, Terminal } from '../icons';
+import { Box, Check, Copy, Cpu, Download, External, Folder, Play, Refresh, ShieldAlert, Spinner, Terminal, Sparkles } from '../icons';
 import { falconLogo } from '../logo';
 import type { LauncherState } from '../types';
 import { Avatar } from './Avatar';
 import { ErrorCard } from './ErrorCard';
 import { ModsPage } from './ModsPage';
+import { ShadersPage } from './ShadersPage';
 
-type Tab = 'overview' | 'mods' | 'logs';
+type Tab = 'overview' | 'mods' | 'logs' | 'shaders';
 
 function Notice({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
   return (
@@ -184,7 +185,13 @@ function Logs() {
 }
 
 export function InstancePage({ state }: { state: LauncherState }) {
-  const [tab, setTab] = useState<Tab>(() => (window.location.hash === '#logs' ? 'logs' : window.location.hash === '#mods' ? 'mods' : 'overview'));
+  const [tab, setTab] = useState<Tab>(() => {
+    const hash = window.location.hash;
+    if (hash === '#logs') return 'logs';
+    if (hash === '#mods') return 'mods';
+    if (hash === '#shaders') return 'shaders';
+    return 'overview';
+  });
   const account = state.account;
   if (!account) return null;
 
@@ -277,12 +284,15 @@ export function InstancePage({ state }: { state: LauncherState }) {
         <button className={`tab ${tab === 'mods' ? 'active' : ''}`} role="tab" aria-selected={tab === 'mods'} onClick={() => setTab('mods')}>
           <Box size={14} /> Mods
         </button>
+        <button className={`tab ${tab === 'shaders' ? 'active' : ''}`} role="tab" aria-selected={tab === 'shaders'} onClick={() => setTab('shaders')}>
+          <Sparkles size={14} /> Shaders
+        </button>
         <button className={`tab ${tab === 'logs' ? 'active' : ''}`} role="tab" aria-selected={tab === 'logs'} onClick={() => setTab('logs')}>
           <Terminal size={14} /> Logs
         </button>
       </div>
 
-      {tab === 'overview' ? <Overview state={state} /> : tab === 'mods' ? <ModsPage state={state} /> : <Logs />}
+      {tab === 'overview' ? <Overview state={state} /> : tab === 'mods' ? <ModsPage state={state} /> : tab === 'shaders' ? <ShadersPage state={state} /> : <Logs />}
     </div>
   );
 }

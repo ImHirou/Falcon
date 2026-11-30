@@ -228,6 +228,7 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
         frame.rightHanded = services_.options.mainHandRight;
         frame.sleeve = services_.options.modelParts[frame.rightHanded ? 3 : 2];  // right_sleeve, left_sleeve
         frame.brightness = static_cast<float>(services_.options.gamma);
+        frame.preserveDepth = services_.shaderActive && services_.shaderActive();
         renderer_.lightAt(static_cast<int>(std::floor(cam.x)), static_cast<int>(std::floor(cam.y)), static_cast<int>(std::floor(cam.z)), frame.sky, frame.block);
         frame.block = std::max(frame.block, carried);  // the hand holding the torch is lit by it
         if (cam.bobX != 0.0f || cam.bobY != 0.0f || cam.bobRollDegrees != 0.0f || cam.bobPitchDegrees != 0.0f) {
@@ -378,6 +379,15 @@ void GameSession::renderLoading(GuiGraphics& g, int guiWidth, int guiHeight, flo
     constexpr int kBarWidth = 200;
     const int cx = guiWidth / 2, cy = guiHeight / 2;
 
+    // ConnectScreen: while the server is still answering, the game says where the connection is, centred fifty units above the middle
+    // ("Connecting to the server...", "Encrypting...", "Joining world..."); only once it has let the player in does the level's own
+    // screen ("Loading terrain..." and the chunk map) take over.
+    if (const char* statusKey = remoteConnectStatus(); statusKey[0] != '\0') {
+        const std::string status = services_.language.get(statusKey);
+        g.text(status, static_cast<float>(cx - g.textWidth(status) / 2), static_cast<float>(cy - 50), kWhite);
+        return;
+    }
+
     // The chunk map: the colour of each chunk's status. Where nothing has been asked for yet it is black, like an unknown status.
     // (The game's colours for EMPTY, FEATURES, LIGHT and FULL: our chunks are made, lit and drawn in that order.)
     const auto stateColor = [](ChunkLoadState state) -> std::uint32_t {
@@ -439,7 +449,9 @@ void GameSession::renderHud(GuiGraphics& g, int guiWidth, int guiHeight, bool ch
         drawNameTags(g, guiWidth, guiHeight, camera());
         renderModHud(g, guiWidth, guiHeight);
     }
+    drawScoreboard(g, guiWidth, guiHeight);
     drawPlayerList(g, guiWidth);
+    drawTitles(g, guiWidth, guiHeight);
 
     if (showDebug_) drawDebugScreen(g, guiWidth);
 
@@ -554,8 +566,11 @@ void GameSession::drawHotbar(GuiGraphics& g, int guiWidth, int guiHeight) {
     if (alpha > 0) {
         const ItemStack& stack = highlight_.stack();
         // An item with a name of its own (an anvil name) shows it in italics.
-        const std::string name = (stack.customName.empty() ? "" : "\xC2\xA7o") + itemDisplayName(stack, services_.language);
-        const int width = g.textWidth(name);
+        // The name as styled text: a server's custom name keeps its own colours (and the game's italics), and no formatting
+        // code is ever drawn as characters.
+        const StyledText name = itemNameStyled(stack, services_.language, rarityColor(stack.type().rarity));
+        int width = 0;
+        for (const TextSpan& span : name) width += g.textWidth(span.text, span.bold);
         const int x = (guiWidth - width) / 2;
         // textWithBackdrop: the box behind the text is the background colour of the "text background" option, which only reaches the HUD when it is set to
         // "Everywhere" (by default it is for the chat alone, and the name stands on the world without a box); it fades with the name.
@@ -563,7 +578,12 @@ void GameSession::drawHotbar(GuiGraphics& g, int guiWidth, int guiHeight) {
             const int background = static_cast<int>(static_cast<float>(services_.options.textBackgroundOpacity) * 255.0f);
             if (background > 0) g.fill(x - 2, layout.nameY - 2, x + width + 2, layout.nameY + Font::kLineHeight + 2, static_cast<std::uint32_t>(background * alpha / 255) << 24);
         }
-        g.text(name, static_cast<float>(x), static_cast<float>(layout.nameY), (static_cast<std::uint32_t>(alpha) << 24) | (rarityColor(stack.type().rarity) & 0xFFFFFFu));
+        float pen = static_cast<float>(x);
+        for (const TextSpan& span : name) {
+            const std::uint32_t rgb = span.hasColor ? span.rgb : rarityColor(stack.type().rarity);
+            g.text(span.text, pen, static_cast<float>(layout.nameY), (static_cast<std::uint32_t>(alpha) << 24) | (rgb & 0xFFFFFFu));
+            pen += static_cast<float>(g.textWidth(span.text, span.bold));
+        }
     }
 }
 

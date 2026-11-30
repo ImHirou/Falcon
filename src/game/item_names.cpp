@@ -39,17 +39,24 @@ std::string formatTooltipNumber(double value) {
 }
 
 std::string itemDisplayName(const ItemStack& stack, const Language& language) {
-    if (!stack.customName.empty()) return stack.customName;
+    if (!stack.customName.empty()) return plainText(stack.customName);
     if (!stack.variantName.empty()) return stack.variantName;
     const ItemType& type = stack.type();
     return language.get(type.translationKey.empty() ? "item.minecraft." + type.name : type.translationKey);
+}
+
+StyledText itemNameStyled(const ItemStack& stack, const Language& language, std::uint32_t defaultRgb) {
+    if (!stack.customName.empty()) return stack.customName;
+    return StyledText{TextSpan{itemDisplayName(stack, language), defaultRgb & 0xFFFFFFu, true, false, false, false, false}};
 }
 
 std::vector<TooltipLine> itemTooltipLines(const ItemStack& stack, const Language& language, bool advanced, const std::vector<TooltipLine>& extra) {
     std::vector<TooltipLine> lines;
     if (stack.isEmpty()) return lines;
     const ItemType& type = stack.type();
-    lines.push_back({itemDisplayName(stack, language), 0xFF000000u | rarityColor(type.rarity)});
+    TooltipLine name{itemDisplayName(stack, language), 0xFF000000u | rarityColor(type.rarity)};
+    if (!stack.customName.empty()) name.styled = stack.customName;  // a custom name keeps the colour it was sent with
+    lines.push_back(std::move(name));
     for (const TooltipLine& e : extra) lines.push_back(e);
 
     if (type.hasAttackModifiers) {

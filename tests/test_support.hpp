@@ -223,6 +223,8 @@ void test_sound_registry();
 void test_sound_system_and_music();
 void test_now_playing_toast();
 void test_zip_archive();
+void test_glsl_preprocessor();
+void test_shader_pack_layouts();
 void test_mod_metadata();
 void test_mods_folder();
 void test_optimization_mods();

@@ -1,7 +1,7 @@
 # Built only on request so ordinary builds stay fast:
 #   cmake --build --preset check        (builds falcon_tests and runs it)
 add_executable(falcon_tests EXCLUDE_FROM_ALL test_client.cpp test_client_core.cpp test_client_audio_zip_save.cpp test_client_options_world.cpp test_client_server_keys.cpp
-    test_client_mesh_player.cpp test_client_player_world.cpp test_client_mods.cpp)
+    test_client_mesh_player.cpp test_client_player_world.cpp test_client_mods.cpp test_client_shaderpacks.cpp)
 target_link_libraries(falcon_tests PRIVATE falcon::core falcon_warnings)
 
 add_test(NAME falcon_tests COMMAND falcon_tests)
@@ -91,6 +91,10 @@ target_link_libraries(falcon_make_world PRIVATE falcon::core falcon_warnings)
 # How far apart two pictures of a frame are (the Vulkan renderer against the OpenGL one in the CI build).
 add_executable(falcon_image_diff EXCLUDE_FROM_ALL ../tools/image_diff.cpp)
 target_link_libraries(falcon_image_diff PRIVATE falcon::core falcon_warnings)
+
+# Which programs of an Iris shader pack preprocess and compile (a hidden GL context, no world).
+add_executable(falcon_iris_check EXCLUDE_FROM_ALL ../tools/iris_check.cpp)
+target_link_libraries(falcon_iris_check PRIVATE falcon::core falcon_warnings)
 
 # The Vulkan shader twins, read back from their SPIR-V (no graphics card needed).
 if(FALCON_VULKAN)

@@ -438,6 +438,37 @@ bool GameSession::isDown(const char* action) const {
     return key.type == KeyId::Type::Keyboard ? window_.keyDown(key.code) : window_.mouseDown(key.code);
 }
 
+void GameSession::setIrisPipeline(IrisPipeline* pipeline) { renderer_.setIris(pipeline); }
+
+IrisFrame GameSession::irisFrame(int framebufferWidth, int framebufferHeight, float seconds, int frameCounter) const {
+    const Camera cam = camera();
+    IrisFrame frame;
+    frame.view = falcon::cameraView(cam);
+    frame.projection = falcon::perspective(cam.fov, static_cast<float>(framebufferWidth) / static_cast<float>(std::max(1, framebufferHeight)), 0.05f, renderer_.farPlane());
+    frame.camera = {static_cast<float>(cam.x), static_cast<float>(cam.y), static_cast<float>(cam.z)};
+    frame.nearPlane = 0.05f;
+    frame.farPlane = renderer_.farPlane();
+    frame.time = seconds;
+    frame.frameTime = 1.0f / 60.0f;
+    frame.frameCounter = frameCounter;
+    frame.worldTime = static_cast<int>(((dayTime_ % 24000) + 24000) % 24000);
+    frame.worldDay = static_cast<int>(dayTime_ / 24000);
+    frame.sunAngle = 6.2831853f * (static_cast<float>(frame.worldTime) / 24000.0f);
+    frame.shadowAngle = frame.sunAngle >= 3.14159265f ? frame.sunAngle - 3.14159265f : frame.sunAngle;
+    const double skyTime = static_cast<double>(dayTime_) + (timeFrozen_ || timePaused_ || !gameRuleOn("advance_time") ? 0.0 : partialTick_ * timeRate_);
+    const daycycle::Sky skyNow = dimension_ != 0 ? dimensionSky(cam) : timeline_ ? timeline_->sky(skyTime) : daycycle::sky(skyTime);
+    frame.fogColor = skyNow.horizon;
+    frame.skyColor = skyNow.zenith;
+    int sky = 15, block = 0;
+    renderer_.lightAtWithCarried(static_cast<int>(std::floor(cam.x)), static_cast<int>(std::floor(cam.y)), static_cast<int>(std::floor(cam.z)), sky, block);
+    frame.eyeSkyLight = sky;
+    frame.eyeBlockLight = block;
+    frame.eyeInWater = ready_ && player_.isUnderWater();
+    frame.rainStrength = raining_ ? 1.0f : 0.0f;
+    frame.wetness = frame.rainStrength;
+    return frame;
+}
+
 Camera GameSession::camera() const {
     Camera c;
     // Between two ticks the camera is between the player's last two positions, and its eye height eases when crouching.
@@ -606,6 +637,10 @@ void GameSession::update(double dt, bool active, int framebufferWidth, int frame
         fpsFrames_ = 0;
     }
 
+    if (static const bool camLog = std::getenv("FALCON_CAM_LOG") != nullptr; camLog && ready_) {  // (a test aid: where the camera is each frame, and how far into the tick)
+        const Camera cam = camera();  // (the camera itself: what the frame is drawn from, interpolation included)
+        falcon::log::line("cam %.5f %.5f %.5f %.3f %.4f\n", cam.x, cam.y, cam.z, partialTick_, dt);
+    }
     pumpRemote();  // what a server sent since the last frame
     pumpSkins();
     openTestContainer();

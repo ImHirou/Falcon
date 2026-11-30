@@ -25,6 +25,14 @@ inline void bindVertexLayout() {
     gl::VertexAttribPointer(2, 4, gl::UNSIGNED_BYTE, 1, sizeof(MeshVertex), reinterpret_cast<const void*>(12));
     gl::EnableVertexAttribArray(3);
     gl::VertexAttribPointer(3, 4, gl::UNSIGNED_BYTE, 1, sizeof(MeshVertex), reinterpret_cast<const void*>(16));
+    // The two a shader pack reads from the same stream: the texture layer, and the face the quad
+    // lies square to (its normal, for the pack's own lighting).
+    gl::EnableVertexAttribArray(4);
+    gl::VertexAttribPointer(4, 1, gl::SHORT, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(6));
+    gl::EnableVertexAttribArray(5);
+    gl::VertexAttribPointer(5, 1, gl::UNSIGNED_BYTE, 1, sizeof(MeshVertex), reinterpret_cast<const void*>(18));
+    gl::EnableVertexAttribArray(6);
+    gl::VertexAttribPointer(6, 1, gl::UNSIGNED_BYTE, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(19));
 }
 
 

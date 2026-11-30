@@ -532,6 +532,8 @@ void FramebufferTexture2D(GLenum, GLenum attachment, GLenum, GLuint texture, GLi
     }
 }
 
+void BlitFramebuffer(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum) {}
+
 GLenum CheckFramebufferStatus(GLenum) {
     GlState& s = gls();
     if (s.framebuffer == 0) return gl::FRAMEBUFFER_COMPLETE;

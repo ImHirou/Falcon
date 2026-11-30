@@ -55,6 +55,9 @@ public:
     std::function<void(unsigned int codePoint)> onChar;
     // Mouse wheel (vertical offset > 0 is "up").
     std::function<void(double xOffset, double yOffset)> onScroll;
+    // Files dropped on the window, by path (a shader pack dragged from the file manager onto the
+    // Shaders page, for instance).
+    std::function<void(const std::vector<std::string>& paths)> onFilesDropped;
 
     [[nodiscard]] bool background() const { return background_; }
     // What the game really draws with, and (empty when it is what was asked for) why it is not.

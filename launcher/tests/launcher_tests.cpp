@@ -778,7 +778,11 @@ void test_messages() {
     // the Logs tab and the Files card
     const json log = parse(app.handleMessage(R"({"id":9,"method":"getLog"})"));
     CHECK(log["ok"].get<bool>() && !log["result"]["text"].get<std::string>().empty());
-    CHECK(!parse(app.stateJson())["app"]["gameDir"].get<std::string>().empty());
+    const json initial = parse(app.stateJson());
+    CHECK(!initial["app"]["gameDir"].get<std::string>().empty());
+    // The Shaders tab reads these from the first state: a missing object used to blank the whole launcher.
+    CHECK(initial["shaders"].is_object() && initial["shaders"]["installed"].is_object() && initial["shaders"]["busy"].is_object() && initial["shaders"].contains("enabled") &&
+          initial["shaders"].contains("dir"));
     const json answer = parse(app.handleMessage(R"({"id":"seven","method":"getState"})"));
     CHECK(answer["id"] == "seven" && answer["ok"].get<bool>() && answer["result"]["phase"] == "boot");
     // nobody is signed in yet: launching is refused before anything happens

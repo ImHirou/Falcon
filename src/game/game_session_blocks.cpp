@@ -125,9 +125,10 @@ void GameSession::breakBlockAt(int x, int y, int z, bool survival) {
             playBlockSound(broken, "break", breakOrPlaceMix(type.soundVolume, type.soundPitch), SoundSource::Blocks, &where);
         }
     }
-    // Video Settings' Particles: the game's eight bits of the block's own picture, four (Decreased) or none (Minimal). They fly, fall and fade (render/world_renderer.cpp).
-    const int bits = services_.options.particles == ParticleStatus::All ? 8 : services_.options.particles == ParticleStatus::Decreased ? 4 : 0;
-    renderer_.spawnBlockBits(x, y, z, registry_->type(broken).name, bits);
+    // Video Settings' Particles: ClientLevel.addDestroyBlockEffect's TerrainParticles, of the model's own particle picture (64 for a full
+    // cube; Decreased keeps a few, Minimal none). On a server that event comes with the server's answer, so it is not done twice here.
+    const int bits = services_.options.particles == ParticleStatus::All ? 64 : services_.options.particles == ParticleStatus::Decreased ? 21 : 0;
+    if (!remote_) renderer_.spawnBlockBits(x, y, z, broken, bits);
     if (!survival || remote_ || !gameRuleOn("block_drops")) return;  // (on a server the loot is the server's)
     const ItemStack tool = inventory_.selectedItem();
     collectDrop(broken, x, y, z, tool, !mining_ || mining_->correctForDrops(tool, broken));

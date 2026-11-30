@@ -235,6 +235,7 @@ struct GlState {
     GLuint openQuery = 0;
     GLuint dummyTextures[4] = {};     // what an unbound sampler reads (black)
     DeviceBuffer zeroBuffer;          // what a vertex input with no array reads
+    std::vector<GLuint> shaderStorageBuffers;  // bound SSBOs by binding index
 };
 
 [[nodiscard]] GlState& gls();

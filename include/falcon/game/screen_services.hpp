@@ -16,6 +16,7 @@
 namespace falcon {
 
 class GameSession;
+class ShaderPacks;
 
 // Everything the screens share. Screens hold a reference and pass it on to the screens they open.
 namespace jvm {
@@ -57,6 +58,16 @@ struct ScreenServices {
     std::filesystem::path modsDir;
     // The mods of that folder, started in the VM (null when none could be): what they add to the game, their HUDs, buttons and keys.
     std::shared_ptr<jvm::ModHost> mods;
+    // The shader packs of <game folder>/shaderpacks, and what to do when the chosen one changes: compile it and draw the world through it.
+    ShaderPacks* shaders = nullptr;
+    // The renderer really in use: shader packs compile GLSL at run time, so they need the OpenGL one.
+    GraphicsApi graphicsApi = GraphicsApi::OpenGL;
+    std::function<void()> shadersChanged;
+    // Why the chosen pack could not be compiled (empty when it runs, or when none is chosen).
+    std::function<std::string()> shaderError;
+    // Whether the chosen pack is actually drawing the world now (false when none is chosen, when it failed,
+    // or when the renderer cannot run packs at all, as on Vulkan).
+    std::function<bool()> shaderActive;
 };
 
 // A button handler that opens screen T on top of the current one (T's constructor takes the

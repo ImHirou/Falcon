@@ -37,6 +37,7 @@ void GameOptions::save(OptionsFile& f) const {
     for (const std::string& id : resourcePacks) packs += (packs.empty() ? "" : "|") + id;
     f.set("resourcePacks", packs);
     f.set("highContrast", highContrast);
+    f.set("shaderPack", shaderPack);
 
     f.set("lang", language);
     f.set("forceUnicodeFont", forceUnicodeFont);
@@ -73,6 +74,7 @@ void GameOptions::save(OptionsFile& f) const {
     f.set("damageTiltStrength", damageTiltStrength);
     f.set("glintSpeed", glintSpeed);
     f.set("glintStrength", glintStrength);
+    f.set("entityWaterGlint", entityWaterGlint);
     f.set("hideLightningFlashes", hideLightningFlash);
     f.set("darkMojangStudiosBackground", darkMojangStudiosBackground);
     f.set("panoramaScrollSpeed", panoramaSpeed);
@@ -164,6 +166,7 @@ void GameOptions::load(const OptionsFile& f) {
         }
     }
     highContrast = f.getBool("highContrast", highContrast);
+    shaderPack = f.getString("shaderPack", shaderPack);
 
     language = f.getString("lang", language);
     if (language.empty()) language = "en_us";
@@ -201,6 +204,7 @@ void GameOptions::load(const OptionsFile& f) {
     damageTiltStrength = readUnit(f, "damageTiltStrength", damageTiltStrength);
     glintSpeed = readUnit(f, "glintSpeed", glintSpeed);
     glintStrength = readUnit(f, "glintStrength", glintStrength);
+    entityWaterGlint = f.getBool("entityWaterGlint", false);
     hideLightningFlash = f.getBool("hideLightningFlashes", hideLightningFlash);
     darkMojangStudiosBackground = f.getBool("darkMojangStudiosBackground", darkMojangStudiosBackground);
     panoramaSpeed = readUnit(f, "panoramaScrollSpeed", panoramaSpeed);

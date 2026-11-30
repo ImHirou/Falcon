@@ -139,7 +139,7 @@ bool WorldEdits::fromNbt(const NbtTag& tag, const BlockRegistry& registry) {
 NbtTag stackToNbt(const ItemStack& stack) {
     NbtTag t = NbtTag::compound();
     t.put("id", NbtTag::ofString(stack.type().name)).put("count", integer(stack.count)).put("damage", integer(stack.damage));
-    if (!stack.customName.empty()) t.put("name", NbtTag::ofString(stack.customName));
+    if (!stack.customName.empty()) t.put("name", NbtTag::ofString(plainText(stack.customName)));
     if (!stack.components.empty()) t.put("components", NbtTag::ofString(stack.components));
     if (!stack.variantName.empty()) t.put("variant", NbtTag::ofString(stack.variantName));
     return t;
@@ -150,7 +150,7 @@ ItemStack stackFromNbt(const NbtTag& tag) {
     if (!item || *item == Item::Air) return ItemStack();
     ItemStack stack(*item, static_cast<int>(tag.getInt("count", 1)));
     stack.damage = static_cast<int>(tag.getInt("damage", 0));
-    stack.customName = tag.getString("name");
+    stack.customName = parseLegacyFormatting(tag.getString("name"));
     stack.components = tag.getString("components");
     stack.variantName = tag.getString("variant");
     return stack;

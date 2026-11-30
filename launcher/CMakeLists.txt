@@ -45,7 +45,6 @@ add_library(falcon_launcher_core STATIC EXCLUDE_FROM_ALL
     src/game_files.cpp
     src/setup.cpp
     src/app.cpp
-    src/stb_impl.cpp
     src/avatar.cpp
     src/mods.cpp
     "${CMAKE_SOURCE_DIR}/src/mods/mod_info.cpp"
@@ -58,7 +57,7 @@ target_compile_definitions(falcon_launcher_core PUBLIC
     FALCON_LAUNCHER_MS_CLIENT_ID="${FALCON_LAUNCHER_MS_CLIENT_ID}"
     FALCON_LAUNCHER_PUBLISHER="${FALCON_LAUNCHER_PUBLISHER}"
     FALCON_LAUNCHER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(falcon_launcher_core PUBLIC nlohmann_json::nlohmann_json falcon_stb falcon_warnings)
+target_link_libraries(falcon_launcher_core PUBLIC nlohmann_json::nlohmann_json falcon_stb falcon_warnings falcon_core)
 if(WIN32)
     target_sources(falcon_launcher_core PRIVATE src/http.cpp)  # WinHTTP
     target_compile_definitions(falcon_launcher_core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)

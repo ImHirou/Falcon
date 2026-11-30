@@ -42,6 +42,7 @@ struct HandFrame {
     // the ticks left, counted as the game does: ticks left - the part of this tick + 1.
     int useDuration = 0;
     float useRemaining = 0.0f;
+    bool preserveDepth = false;
 };
 
 // The player's hand in first person: the bare arm (from the skin) or the held item at the bottom right (or left) of the

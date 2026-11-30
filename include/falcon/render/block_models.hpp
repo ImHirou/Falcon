@@ -128,7 +128,10 @@ private:
     bool matchesWhen(const nlohmann::json& when, Block block) const;
     bool matchesKey(const std::string& key, Block block) const;
 
-    ResourceManager resources_;
+    // The manager itself, not a copy: the resource packs a player selects are set on it while the game runs, and the
+    // models (and the pictures they load lazily) must see them. A copy would keep the selection of the moment the
+    // world was opened, which is nothing, because a pack selection is committed in a frame after the world starts.
+    const ResourceManager& resources_;
     const BlockRegistry& registry_;
     int tile_ = 16;
 

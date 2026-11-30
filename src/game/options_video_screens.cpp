@@ -3,9 +3,14 @@
 #include "falcon/game/fps_test.hpp"
 #include "falcon/game/game_session.hpp"
 #include "falcon/game/key_binds_screen.hpp"
+#include "falcon/platform/dialog.hpp"
 #include "falcon/platform/memory.hpp"
 #include "falcon/render/lod_renderer.hpp"
+#include "falcon/shaderpacks/shader_packs.hpp"
+#include "falcon/text/text_layout.hpp"
 #include "falcon/util/text_util.hpp"
+
+#include <filesystem>
 
 #include <algorithm>
 #include <array>
@@ -218,13 +223,14 @@ struct Builder {
 void buildPages(VideoSettingsModel& m, ScreenServices& services, const std::function<std::string(const std::string&)>& tr) {
     using falcon::formatLanguageString;
     Builder b{m, services, tr};
-    m.pages.resize(6);
+    m.pages.resize(7);
     m.pages[0].name = "Video";
     m.pages[1].name = "Graphics";
     m.pages[2].name = "LODs";
     m.pages[3].name = "Sky";
     m.pages[4].name = "Other";
     m.pages[5].name = "Developer";  // (no options: the screen draws a panel of what the frames cost, see drawDeveloper)
+    m.pages[6].name = "Shaders";    // (no options either: the page draws the packs as cards, see drawShaders)
     const auto chunks = [tr](int n) { return formatLanguageString(tr("options.chunks"), {std::to_string(n)}); };
     const auto offOr = [tr](int n) { return n == 0 ? tr("options.off") : std::to_string(n); };
 
@@ -763,6 +769,283 @@ void VideoSettingsScreen::drawDeveloper(GuiGraphics& g) {
     for (const auto& b : m.confirmButtons) drawButton(g, b.x, b.y, b.w, b.h, b.label, true, false, true, 0.0f);
 }
 
+// ---- the Shaders page ----------------------------------------------------------------------
+
+void VideoSettingsScreen::refreshShaderPacks() {
+    if (services_.shaders != nullptr) services_.shaders->refresh();
+    shaderListStale_ = false;
+}
+
+void VideoSettingsScreen::applyShaderPack(const std::string& id) {
+    if (services_.graphicsApi != GraphicsApi::OpenGL) {
+        shaderNote_ = "Shader packs need the OpenGL renderer (Video Settings > Video > Graphics API).";
+        return;
+    }
+    // The empty id is "no pack": it must be handled before the lookup, or turning packs off would say
+    // "no shader pack called ." instead of simply stopping.
+    services_.options.shaderPack = id;
+    if (services_.shadersChanged != nullptr) services_.shadersChanged();
+    if (id.empty()) {
+        shaderNote_ = "Shader packs are off.";
+        return;
+    }
+    const ShaderPackInfo* pack = services_.shaders != nullptr ? services_.shaders->find(id) : nullptr;
+    if (pack == nullptr) {
+        shaderNote_ = "No shader pack called " + id + ".";
+        return;
+    }
+    const std::string name = pack->name;
+    if (services_.shaderError != nullptr) {
+        const std::string why = services_.shaderError();
+        if (!why.empty()) {
+            shaderNote_ = name + " did not compile: " + why;
+            return;
+        }
+    }
+    // A pack can compile and still not draw (the Vulkan renderer has no packs; a pack with no usable
+    // passes is cleared): say that instead of claiming it shapes the world.
+    if (services_.shaderActive != nullptr && !services_.shaderActive()) {
+        shaderNote_ = name + " is not drawing the world (this renderer cannot run it).";
+        return;
+    }
+    shaderNote_ = name + " is now shaping the world.";
+}
+
+void VideoSettingsScreen::installShaderPack(const std::filesystem::path& file) {
+    if (services_.shaders == nullptr) return;
+    std::string error;
+    const std::string id = services_.shaders->install(file, error);
+    shaderListStale_ = false;
+    if (id.empty()) {
+        shaderNote_ = "Could not install " + file.filename().string() + ": " + error;
+        return;
+    }
+    const ShaderPackInfo* pack = services_.shaders->find(id);
+    const std::string name = pack != nullptr ? pack->name : id;
+    // Installing does not turn it on: the player presses Enable (Iris and Falcon packs alike).
+    shaderNote_ = "Installed " + name + ". Press Enable to use it.";
+    if (pack != nullptr && !pack->native && !pack->iris) {
+        shaderNote_ = "Installed " + name + ", but it is not a Falcon or Iris shader pack.";
+    }
+}
+
+void VideoSettingsScreen::downloadShader(const ShaderListing& listing) {
+    if (services_.shaders == nullptr) return;
+    if (modrinth_ == nullptr) modrinth_ = std::make_unique<ModrinthShaders>();
+    modrinth_->install(listing, services_.shaders->directory());
+    shaderNote_ = "Downloading " + listing.title + "...";
+}
+
+const Texture2D* VideoSettingsScreen::listingImage(const std::string& url) {
+    if (url.empty()) return nullptr;
+    const auto it = listingImages_.find(url);
+    return it == listingImages_.end() ? nullptr : &it->second;
+}
+
+void VideoSettingsScreen::filesDropped(const std::vector<std::filesystem::path>& paths) {
+    if (model_->searching() || model_->page != kShadersPage) return;  // (the page has to be open)
+    if (services_.graphicsApi != GraphicsApi::OpenGL) {  // (installing is fine, but say why it would not run)
+        for (const std::filesystem::path& path : paths) installShaderPack(path);
+        shaderNote_ = "Installed; shader packs need the OpenGL renderer to run.";
+        return;
+    }
+    for (const std::filesystem::path& path : paths) installShaderPack(path);
+}
+
+void VideoSettingsScreen::drawShaders(GuiGraphics& g, int mouseX, int mouseY) {
+    const Layout& l = layout_;
+    shaderCards_.clear();
+
+    // A shader pack is GLSL compiled while the game runs, and only the OpenGL renderer does that: the
+    // Vulkan renderer runs its own precompiled shaders (src/vulkan/shader_registry.hpp) and has no
+    // compiler for a pack's. The page says what to switch instead of listing packs that cannot run.
+    if (services_.graphicsApi != GraphicsApi::OpenGL) {
+        const std::string title = "Shaders need the OpenGL renderer";
+        int y = l.listY + l.listHeight / 2 - 20;
+        g.text(title, static_cast<float>(l.listX + (l.listWidth - g.textWidth(title, true)) / 2), static_cast<float>(y), kWhite, true, false, true);
+        y += 18;
+        for (const char* line : {"Vulkan only runs Falcon's own compiled shaders.",
+                                 "Switch Graphics API to OpenGL (Video Settings > Video),",
+                                 "then come back here to choose or install a pack."}) {
+            g.text(line, static_cast<float>(l.listX + std::max(0, (l.listWidth - g.textWidth(line)) / 2)), static_cast<float>(y), 0xFFC0C0C0u);
+            y += 12;
+        }
+        return;
+    }
+
+    // What the browser thread finished since the last frame (its pictures go to the GPU here, the
+    // only place with a GL context).
+    if (modrinth_ != nullptr) {
+        for (auto& [url, image] : modrinth_->takeImages()) listingImages_[url] = Texture2D(image, FilterMode::Linear);
+        std::vector<ShaderListing> hits;
+        std::string error;
+        if (modrinth_->takeResults(hits, error)) {
+            listings_ = std::move(hits);
+            shaderNote_ = error.empty() ? "Modrinth: " + std::to_string(listings_.size()) + " shader projects." : error;
+        }
+        std::string installedId;
+        if (modrinth_->takeInstall(installedId, error)) {
+            if (!error.empty()) {
+                shaderNote_ = "Download failed: " + error;
+            } else {
+                refreshShaderPacks();
+                const ShaderPackInfo* pack = services_.shaders != nullptr ? services_.shaders->find(installedId) : nullptr;
+                const std::string name = pack != nullptr ? pack->name : installedId;
+                shaderNote_ = "Installed " + name + ". Press Enable to use it.";
+                if (pack != nullptr && !pack->native && !pack->iris) {
+                    shaderNote_ = "Installed " + name + ", but it is not a Falcon or Iris shader pack.";
+                }
+            }
+        }
+    }
+    if (shaderListStale_) refreshShaderPacks();
+    if (services_.shaders == nullptr) {
+        g.text("Shader packs are not available in this build.", static_cast<float>(l.listX + 8), static_cast<float>(l.listY + 8), kGrey);
+        return;
+    }
+
+    // The tabs: the installed packs, Modrinth's catalogue, and the folder to put a pack in by hand.
+    const int tabW = 100, tabH = 18;
+    const bool overInstalled = mouseX >= l.listX && mouseX < l.listX + tabW && mouseY >= l.listY && mouseY < l.listY + tabH;
+    const bool overModrinth = mouseX >= l.listX + tabW + 4 && mouseX < l.listX + 2 * tabW + 4 && mouseY >= l.listY && mouseY < l.listY + tabH;
+    const bool overFolder = mouseX >= l.listX + 2 * (tabW + 4) && mouseX < l.listX + 3 * tabW + 8 && mouseY >= l.listY && mouseY < l.listY + tabH;
+    drawButton(g, l.listX, l.listY, tabW, tabH, "Installed", true, !modrinthTab_, true, overInstalled ? 1.0f : 0.0f);
+    drawButton(g, l.listX + tabW + 4, l.listY, tabW, tabH, "Modrinth", true, modrinthTab_, true, overModrinth ? 1.0f : 0.0f);
+    drawButton(g, l.listX + 2 * (tabW + 4), l.listY, tabW, tabH, "Open Folder", true, false, true, overFolder ? 1.0f : 0.0f);
+    if (overInstalled || overModrinth || overFolder) g.requestCursor(CursorType::PointingHand);
+
+    const ShaderPacks& repo = *services_.shaders;
+    const auto& packs = repo.packs();
+    const int top = l.listY + tabH + 6;
+    const int viewHeight = std::max(20, l.listHeight - tabH - 6);
+    const int rowStep = 64, cardHeight = 58;
+    const int count = modrinthTab_ ? static_cast<int>(listings_.size()) : static_cast<int>(packs.size());
+    const int length = count * rowStep;
+    shaderScroll_ = std::clamp(shaderScroll_, 0.0f, static_cast<float>(std::max(0, length - viewHeight)));
+
+    const auto textureOf = [&](const std::string& key, const std::function<std::optional<Image>()>& load) -> const Texture2D* {
+        const auto it = listingImages_.find(key);
+        if (it != listingImages_.end()) return &it->second;
+        std::optional<Image> image = load();
+        if (!image || image->empty()) return nullptr;
+        return &listingImages_.emplace(key, Texture2D(*image, FilterMode::Linear)).first->second;
+    };
+    const auto downloadsText = [](long long n) {
+        char buffer[40];
+        if (n >= 1000000) std::snprintf(buffer, sizeof(buffer), "%.1fM downloads", static_cast<double>(n) / 1.0e6);
+        else if (n >= 1000) std::snprintf(buffer, sizeof(buffer), "%.1fk downloads", static_cast<double>(n) / 1.0e3);
+        else std::snprintf(buffer, sizeof(buffer), "%lld downloads", n);
+        return std::string(buffer);
+    };
+
+    const int cardW = l.listWidth - 7;
+    g.enableScissor(l.listX, top, l.listX + l.listWidth, top + viewHeight);
+    int rowY = top - static_cast<int>(shaderScroll_);
+    for (int i = 0; i < count; ++i, rowY += rowStep) {
+        if (rowY + cardHeight < top || rowY > top + viewHeight) continue;  // (off the list: not drawn, not clickable)
+        const int x = l.listX, y = rowY;
+        const bool over = mouseX >= x && mouseX < x + cardW && mouseY >= y && mouseY < y + cardHeight;
+        g.fill(x, y, x + cardW, y + cardHeight, withAlpha(kBlack, over ? 0.62f : 0.45f));
+
+        const Texture2D* icon = nullptr;
+        std::string name, description, tag, buttonLabel;
+        int action = 0;
+        std::string id;
+        if (modrinthTab_) {
+            const ShaderListing& listing = listings_[static_cast<std::size_t>(i)];
+            name = listing.title;
+            description = listing.description;
+            icon = listingImage(listing.iconUrl);
+            tag = downloadsText(listing.downloads);
+            buttonLabel = "Install";
+            action = 3;
+        } else {
+            const ShaderPackInfo& pack = packs[static_cast<std::size_t>(i)];
+            name = pack.name;
+            description = pack.description;
+            icon = textureOf("icon:" + pack.id, [&] { return repo.icon(pack); });
+            const bool enabled = services_.options.shaderPack == pack.id;
+            tag = enabled ? "In use" : pack.iris ? "Iris (partial)" : std::string();
+            buttonLabel = enabled ? "Disable" : "Enable";
+            action = enabled ? 1 : 0;
+            id = pack.id;
+        }
+
+        // Draw icon at full resolution in the banner area, preserving aspect ratio
+        const int iconAreaX = x + 3;
+        const int iconAreaY = y + 3;
+        const int iconAreaW = 60;
+        const int iconAreaH = 52;
+        if (icon != nullptr) {
+            // Scale icon to fit area while preserving aspect ratio
+            const float iconAspect = static_cast<float>(icon->width()) / static_cast<float>(icon->height());
+            const float areaAspect = static_cast<float>(iconAreaW) / static_cast<float>(iconAreaH);
+            int drawW, drawH, drawX, drawY;
+            if (iconAspect > areaAspect) {
+                // Icon is wider: fit to width
+                drawW = iconAreaW;
+                drawH = static_cast<int>(drawW / iconAspect);
+                drawX = iconAreaX;
+                drawY = iconAreaY + (iconAreaH - drawH) / 2;
+            } else {
+                // Icon is taller: fit to height
+                drawH = iconAreaH;
+                drawW = static_cast<int>(drawH * iconAspect);
+                drawX = iconAreaX + (iconAreaW - drawW) / 2;
+                drawY = iconAreaY;
+            }
+            g.blit(*icon, drawX, drawY, 0.0f, 0.0f, drawW, drawH, icon->width(), icon->height());
+        } else {
+            g.fill(iconAreaX, iconAreaY, iconAreaX + iconAreaW, iconAreaY + iconAreaH, pack(0.16f, 0.18f, 0.26f, 1.0f));
+            g.fill(iconAreaX, iconAreaY + 28, iconAreaX + iconAreaW, iconAreaY + iconAreaH, pack(0.09f, 0.10f, 0.16f, 1.0f));
+        }
+
+        const int textX = x + 67;
+        const int right = x + cardW - 8;
+        const int mainWidth = 60, removeWidth = 40;
+        const bool removable = !modrinthTab_;
+        const int textWidth = std::max(20, right - textX - mainWidth - 8 - (removable ? removeWidth + 6 : 0));
+        const int buttonY = y + (cardHeight - 18) / 2;
+        const int mainX = right - mainWidth;
+        const bool pinned = mouseX >= mainX && mouseX < right && mouseY >= buttonY && mouseY < buttonY + 18;
+        drawButton(g, mainX, buttonY, mainWidth, 18, buttonLabel, true, false, true, pinned ? 1.0f : 0.0f);
+        if (pinned) g.requestCursor(CursorType::PointingHand);
+        ShaderCard card;
+        card.rect = Rect{x, y, cardW, cardHeight};
+        card.buttons.push_back({Rect{mainX, buttonY, mainWidth, 18}, buttonLabel, action, id, modrinthTab_ ? i : -1});
+        if (removable) {
+            const int removeX = mainX - 6 - removeWidth;
+            const bool hot = mouseX >= removeX && mouseX < removeX + removeWidth && mouseY >= buttonY && mouseY < buttonY + 18;
+            drawButton(g, removeX, buttonY, removeWidth, 18, "Remove", true, false, true, hot ? 1.0f : 0.0f);
+            if (hot) g.requestCursor(CursorType::PointingHand);
+            card.buttons.push_back({Rect{removeX, buttonY, removeWidth, 18}, "Remove", 2, id, -1});
+        }
+        g.text(ellipsize(font(), name, textWidth), static_cast<float>(textX), static_cast<float>(y + 4), kWhite, true, false, true);
+        const std::vector<std::string> lines = wrapText(font(), description, textWidth);
+        for (std::size_t line = 0; line < lines.size() && line < 2; ++line) {
+            g.text(ellipsize(font(), lines[line], textWidth), static_cast<float>(textX), static_cast<float>(y + 16 + static_cast<int>(line) * 10), 0xFFB8B8B8u);
+        }
+        if (!tag.empty()) g.text(ellipsize(font(), tag, textWidth), static_cast<float>(textX), static_cast<float>(y + 38), 0xFF8FD6A0u);
+        shaderCards_.push_back(std::move(card));
+    }
+    g.disableScissor();
+    if (count == 0) {
+        g.text(modrinthTab_ ? (modrinth_ != nullptr && modrinth_->busy() ? "Asking Modrinth..." : "No shader projects here yet: press Modrinth.")
+                            : "No shader packs yet: drop a zip here, or download one from Modrinth.",
+               static_cast<float>(l.listX + 4), static_cast<float>(top + 6), kGrey);
+    }
+    if (length > viewHeight) {  // the scroll bar
+        const int bar = std::clamp(viewHeight * viewHeight / std::max(1, length), 24, viewHeight - 4);
+        const int barY = top + static_cast<int>(shaderScroll_) * (viewHeight - bar) / std::max(1, length - viewHeight);
+        const int barX = l.listX + l.listWidth;
+        g.fill(barX, top, barX + 3, top + viewHeight, pack(0.8f, 0.8f, 0.8f, 0.2f));
+        g.fill(barX, barY, barX + 3, barY + bar, pack(0.3f, 0.0f, 0.0f, 0.6f));
+    }
+    if (!shaderNote_.empty()) {  // under the list, where the options pages put the hovered option's words
+        g.text(ellipsize(font(), shaderNote_, l.tipWidth), static_cast<float>(l.tipX), static_cast<float>(l.tipY), 0xFFD0C48Au);
+    }
+}
+
 void VideoSettingsScreen::render(GuiGraphics& g, int mouseX, int mouseY, const FrameTime& time) {
     VideoSettingsModel& m = *model_;
     const Layout& l = layout_;
@@ -787,7 +1070,11 @@ void VideoSettingsScreen::render(GuiGraphics& g, int mouseX, int mouseY, const F
     // ---- the list (or the Developer page's own panel) ----
     Option* hovered = nullptr;
     const bool developer = !m.searching() && m.page == kDeveloperPage;
-    if (developer) {
+    const bool shaders = !m.searching() && m.page == kShadersPage;
+    if (shaders) {
+        m.rows.clear();  // (the cards are not options: a click there is not a click on one)
+        drawShaders(g, mouseX, mouseY);
+    } else if (developer) {
         m.rows.clear();  // (the panel's rows are not options: a click there is not a click on one)
         drawDeveloper(g);
     } else {
@@ -1004,6 +1291,64 @@ bool VideoSettingsScreen::mouseClicked(double x, double y, int button) {
             return true;
         }
     }
+    // The Shaders page: the tabs, then the button of a card.
+    if (!m.searching() && m.page == kShadersPage) {
+        const int tabW = 100, tabH = 18;
+        if (y >= l.listY && y < l.listY + tabH) {
+            if (x >= l.listX && x < l.listX + tabW) {
+                navigator_.playButtonClick();
+                modrinthTab_ = false;
+                shaderScroll_ = 0.0f;
+                return true;
+            }
+            if (x >= l.listX + tabW + 4 && x < l.listX + 2 * tabW + 4) {
+                navigator_.playButtonClick();
+                modrinthTab_ = true;
+                shaderScroll_ = 0.0f;
+                if (modrinth_ == nullptr) modrinth_ = std::make_unique<ModrinthShaders>();
+                if (listings_.empty()) modrinth_->search({});
+                return true;
+            }
+            if (x >= l.listX + 2 * (tabW + 4) && x < l.listX + 3 * tabW + 8) {
+                navigator_.playButtonClick();
+                if (services_.shaders != nullptr) {
+                    std::error_code ec;
+                    std::filesystem::create_directories(services_.shaders->directory(), ec);
+                    openFolderInFileManager(services_.shaders->directory().string());
+                }
+                return true;
+            }
+        }
+        for (const ShaderCard& card : shaderCards_) {
+            for (const ShaderButton& shaderButton : card.buttons) {
+                if (x < shaderButton.rect.x || x >= shaderButton.rect.x + shaderButton.rect.width || y < shaderButton.rect.y ||
+                    y >= shaderButton.rect.y + shaderButton.rect.height) continue;
+                if (shaderButton.action == 3 && services_.shaders == nullptr) return true;
+                navigator_.playButtonClick();
+                std::string error;
+                switch (shaderButton.action) {
+                    case 0: applyShaderPack(shaderButton.id); break;
+                    case 1: applyShaderPack({}); break;
+                    case 2:
+                        if (services_.shaders != nullptr && services_.shaders->remove(shaderButton.id, error)) {
+                            if (services_.options.shaderPack == shaderButton.id) applyShaderPack({});
+                            shaderNote_ = "Removed " + shaderButton.id + ".";
+                        } else {
+                            shaderNote_ = "Could not remove it: " + error;
+                        }
+                        break;
+                    case 3:
+                        if (shaderButton.listing >= 0 && shaderButton.listing < static_cast<int>(listings_.size())) {
+                            downloadShader(listings_[static_cast<std::size_t>(shaderButton.listing)]);
+                        }
+                        break;
+                    default: break;
+                }
+                return true;
+            }
+        }
+        if (x >= l.listX && x < l.listX + l.listWidth && y >= l.listY && y < l.listY + l.listHeight) return true;
+    }
     // The Developer page's panel: its own buttons, and nothing else in the list area.
     if (!m.searching() && m.page == kDeveloperPage) {
         for (const VideoSettingsModel::DevButton& b : m.devButtons) {
@@ -1115,6 +1460,15 @@ void VideoSettingsScreen::mouseReleased(double x, double y, int button) {
 bool VideoSettingsScreen::mouseScrolled(double x, double y, double dy) {
     VideoSettingsModel& m = *model_;
     const Layout& l = layout_;
+    if (!m.searching() && m.page == kShadersPage) {
+        if (x < l.listX || x >= l.listX + l.listWidth + 6 || y < l.listY || y >= l.listY + l.listHeight) return Screen::mouseScrolled(x, y, dy);
+        const int count = modrinthTab_ ? static_cast<int>(listings_.size())
+                                       : (services_.shaders != nullptr ? static_cast<int>(services_.shaders->packs().size()) : 0);
+        const int viewHeight = std::max(20, l.listHeight - 24);
+        const int maxScroll = std::max(0, count * 64 - viewHeight);
+        shaderScroll_ = std::clamp(shaderScroll_ - static_cast<float>(dy) * 22.0f, 0.0f, static_cast<float>(maxScroll));
+        return true;
+    }
     if (x < l.listX || x >= l.listX + l.listWidth + 6 || y < l.listY || y >= l.listY + l.listHeight) return Screen::mouseScrolled(x, y, dy);
     m.scroll = std::clamp(m.scroll - static_cast<float>(dy) * static_cast<float>(kWidgetHeight + kItemMargin) / 2.0f, 0.0f, static_cast<float>(std::max(0, m.totalLength - l.listHeight)));
     return true;

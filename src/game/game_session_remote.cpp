@@ -96,6 +96,10 @@ std::map<int, std::string> mobTypeNumbers(const std::filesystem::path& dataRoot)
     names.push_back("painting");
     names.push_back("item_frame");
     names.push_back("glow_item_frame");
+    // The display entities a server puts its holograms, floating items and blocks in (Display, TextDisplay and the two others).
+    names.push_back("text_display");
+    names.push_back("item_display");
+    names.push_back("block_display");
     for (const char* thrown : kThrownTypes) names.emplace_back(thrown);
     for (const std::string& name : names) {
         const auto e = entries->find("minecraft:" + name);
@@ -261,6 +265,8 @@ void GameSession::refreshClientInformation() {
     remote_->clientInformationChanged();
 }
 
+const char* GameSession::remoteConnectStatus() const { return remote_ ? remote_->connectStatusKey() : ""; }
+
 bool GameSession::connectRemote(const std::string& host, int port, const std::string& username, std::string& error) {
     remote_ = std::make_unique<net::MultiplayerClient>(*registry_);
     remote_->setClientInformation(clientInformationFromOptions());
@@ -341,6 +347,12 @@ bool GameSession::connectRemote(const std::string& host, int port, const std::st
         player_.vy = (relative & 64) ? player_.vy + dy : dy;
         player_.vz = (relative & 128) ? player_.vz + dz : dz;
         remoteTeleported_ = true;
+    };
+    h.velocity = [this](double vx, double vy, double vz) {  // set_entity_motion of the player's own entity (a knockback, a piston)
+        if (pinnedPose_) return;
+        player_.vx = vx;
+        player_.vy = vy;
+        player_.vz = vz;
     };
     h.rotate = [this](float yaw, float pitch) {  // handleRotatePlayer: the angles are the player's now, and its old ones too (setOldRot)
         player_.yaw = player_.yawO = yaw;
@@ -480,16 +492,41 @@ bool GameSession::connectRemote(const std::string& host, int port, const std::st
         playWorldSound(event, static_cast<SoundSource>(std::clamp(source, 0, kSoundSourceCount - 1)), volume, pitch, &at);
     };
     h.levelEvent = [this](int type, int x, int y, int z, int data) {
-        if (type != 2001) return;  // LevelEvent PARTICLES_DESTROY_BLOCK: the break sound of the block (and its particles, which are not drawn yet)
+        if (type != 2001) return;  // LevelEvent PARTICLES_DESTROY_BLOCK: the break sound and the block's own bits
         const Block broken = static_cast<Block>(data);
         if (registry_->isAir(broken)) return;
         const std::array<double, 3> where = {x + 0.5, y + 0.5, z + 0.5};
         const BlockType& type_ = registry_->type(broken);
         playBlockSound(broken, "break", breakOrPlaceMix(type_.soundVolume, type_.soundPitch), SoundSource::Blocks, &where);
+        // ClientLevel.addDestroyBlockEffect: the same TerrainParticles a local break makes, from the model's particle picture.
+        const int bits = services_.options.particles == ParticleStatus::All ? 64 : services_.options.particles == ParticleStatus::Decreased ? 21 : 0;
+        renderer_.spawnBlockBits(x, y, z, broken, bits);
     };
     h.heldSlot = [this](int slot) {
         inventory_.setSelected(slot);
         lastHeldSent_ = inventory_.selected;
+    };
+    h.title = [this](const StyledText& text, bool subtitle) {
+        (subtitle ? subtitleText_ : titleText_) = text;
+        if (!subtitle) {  // (Gui.setTitle restarts the animation; a subtitle alone does not)
+            titleAt_ = std::chrono::steady_clock::now();
+            titleShown_ = true;
+        }
+    };
+    h.titleTimes = [this](int fadeIn, int stay, int fadeOut) {
+        titleFadeIn_ = fadeIn / 20.0;
+        titleStay_ = stay / 20.0;
+        titleFadeOut_ = fadeOut / 20.0;
+    };
+    h.clearTitles = [this](bool reset) {
+        if (reset) {  // gone at once
+            titleShown_ = false;
+            titleText_.clear();
+            subtitleText_.clear();
+        } else {  // clear_titles without reset starts the fade out from now
+            titleAt_ = std::chrono::steady_clock::now() -
+                       std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(titleFadeIn_ + titleStay_));
+        }
     };
     h.disconnect = [this](const std::string& why) {
         falcon::log::line("left the server: %s\n", why.c_str());
@@ -1161,6 +1198,50 @@ void GameSession::drawNameTags(GuiGraphics& g, int guiWidth, int guiHeight, cons
         drawStyled(g, name, static_cast<float>(-width / 2), 0.0f, 0xFFFFFF, false);
         g.popPose();
     }
+    // A server's holograms (TextDisplay): its lines of text at the entity, a font pixel being 0.025 of a block times the entity's scale, each line on a
+    // box of the background colour it was set to; the billboard it is drawn with faces the camera, which is what drawing it in the screen plane does.
+    for (const auto& [id, p] : remote_->players()) {
+        if (!p.textDisplay || p.displayText.empty()) continue;
+        const double px = p.xo + (p.x - p.xo) * partialTick_, py = p.yo + (p.y - p.yo) * partialTick_ + p.dispTranslation[1], pz = p.zo + (p.z - p.zo) * partialTick_;
+        const double dx = px - cam.x, dy = py - cam.y, dz = pz - cam.z;
+        if (dx * dx + dy * dy + dz * dz > 128.0 * 128.0) continue;
+        float sx, sy, w;
+        if (!project(px, py, pz, sx, sy, w)) continue;
+        const double yawRad = static_cast<double>(cam.look.yaw) * 0.017453292519943295;
+        float rx, ry, rw;
+        if (!project(px - std::cos(yawRad) * 0.025, py, pz - std::sin(yawRad) * 0.025, rx, ry, rw)) continue;
+        const float scale = std::abs(rx - sx) * std::max(0.01f, p.dispScale[0]);
+        if (scale < 0.02f) continue;
+        std::vector<StyledText> lines(1);
+        for (const TextSpan& span : p.displayText) {
+            std::size_t from = 0;
+            while (true) {
+                const std::size_t nl = span.text.find('\n', from);
+                TextSpan part = span;
+                part.text = span.text.substr(from, nl == std::string::npos ? std::string::npos : nl - from);
+                if (!part.text.empty()) lines.back().push_back(std::move(part));
+                if (nl == std::string::npos) break;
+                lines.emplace_back();
+                from = nl + 1;
+            }
+        }
+        while (!lines.empty() && lines.back().empty()) lines.pop_back();
+        if (lines.empty()) continue;
+        const std::uint32_t textAlpha = (p.displayOpacity < 0 ? 255u : static_cast<std::uint32_t>(std::clamp(p.displayOpacity, 0, 255))) << 24;
+        const std::uint32_t background = (p.displayFlags & 4) != 0 && p.displayBackground == 0 ? 0x40000000u : static_cast<std::uint32_t>(p.displayBackground);
+        const float top = sy - static_cast<float>(lines.size()) * 9.0f / 2.0f;
+        g.pushPose();
+        g.pose().translate(sx, top).scale(scale);
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const StyledText& line = lines[i];
+            if (line.empty()) continue;
+            const int width = styledWidth(g, line);
+            const float y = static_cast<float>(i) * 9.0f;
+            if ((background >> 24) != 0) g.fill(-width / 2 - 1, static_cast<int>(y) - 1, width / 2 + 1, static_cast<int>(y) + 9, background);
+            drawStyled(g, line, static_cast<float>(-width / 2), y, 0xFFFFFF, (p.displayFlags & 1) != 0, textAlpha);
+        }
+        g.popPose();
+    }
 }
 
 // PlayerTabOverlay.extractRenderState, shown while the player list key is held: the header, then the players (the first 80, in the order of the game's comparator) in columns of
@@ -1263,6 +1344,95 @@ void GameSession::drawPlayerList(GuiGraphics& g, int guiWidth) {
             y += 9;
         }
     }
+}
+
+// Gui.renderScoreboardSidebar: the sidebar objective, its name over up to fifteen scores, right against the edge of the screen with a half-transparent
+// black panel behind. The scores are ordered the way PlayerScoreEntry does (the higher first, the name breaking a tie), and the lines a server keeps for
+// spacing (an owner that starts with '#') are not shown. The numbers are red, as Formatting.RED draws them.
+void GameSession::drawScoreboard(GuiGraphics& g, int guiWidth, int guiHeight) {
+    static const bool testScoreboard = std::getenv("FALCON_TEST_SCOREBOARD") != nullptr;  // (made-up lines, no server needed: a test aid, as FALCON_TEST_TAB)
+    StyledText title;
+    std::vector<std::pair<StyledText, long>> lines;
+    if (testScoreboard) {
+        title.push_back(TextSpan{"Balance", 0xFFFFFF, true});
+        static const char* const kOwners[] = {"Steve_the_Builder", "Alex", "xX_Miner_Xx", "Notch", "jeb_"};
+        for (int i = 0; i < 5; ++i) lines.push_back({StyledText{TextSpan{kOwners[i]}}, 1200 - i * 173});
+    } else {
+        if (remote_ == nullptr || remote_->sidebarObjective().empty()) return;
+        const auto found = remote_->objectives().find(remote_->sidebarObjective());
+        if (found == remote_->objectives().end() || found->second.display.empty()) return;
+        title = found->second.display;
+        std::vector<const net::ScoreEntry*> scores;
+        for (const auto& [owner, score] : found->second.scores) {
+            if (owner.empty() || owner[0] == '#') continue;
+            scores.push_back(&score);
+        }
+        std::sort(scores.begin(), scores.end(), [](const net::ScoreEntry* a, const net::ScoreEntry* b) {
+            if (a->value != b->value) return a->value > b->value;
+            return a->owner < b->owner;
+        });
+        if (scores.size() > 15) scores.resize(15);
+        for (const net::ScoreEntry* score : scores) lines.push_back({remote_->decoratedName(score->owner), score->value});
+    }
+    if (lines.empty()) return;
+
+    std::vector<std::string> numbers;
+    std::vector<int> numberWidth;
+    int width = styledWidth(g, title);
+    for (const auto& [name, value] : lines) {
+        numbers.push_back(std::to_string(value));
+        numberWidth.push_back(g.textWidth(numbers.back()));
+        width = std::max(width, styledWidth(g, name) + 4 + numberWidth.back());
+    }
+
+    const int lineCount = static_cast<int>(lines.size());
+    const int right = guiWidth - 3;
+    const int left = right - width;
+    const int top = guiHeight / 2 - lineCount * 9 / 2;  // (the panel is the title's line and the scores under it)
+    g.fill(left - 2, top - 1, guiWidth - 1, top + (lineCount + 1) * 9 + 1, 0x50000000u);
+    drawStyled(g, title, static_cast<float>(left + (width - styledWidth(g, title)) / 2), static_cast<float>(top), 0xFFFFFF, true);
+    for (int i = 0; i < lineCount; ++i) {
+        const int y = top + (i + 1) * 9;
+        drawStyled(g, lines[static_cast<std::size_t>(i)].first, static_cast<float>(left), static_cast<float>(y), 0xFFFFFF, true);
+        g.text(numbers[static_cast<std::size_t>(i)], static_cast<float>(right - numberWidth[static_cast<std::size_t>(i)]), static_cast<float>(y), 0xFFFF5555u, true);
+    }
+}
+
+// Gui.renderTitle: the title at four times the font's size and the subtitle at two, above the middle of the screen, fading in, holding for the times the server
+// set (ten, seventy and twenty ticks by default) and fading out.
+void GameSession::drawTitles(GuiGraphics& g, int guiWidth, int guiHeight) {
+    static const bool testTitle = std::getenv("FALCON_TEST_TITLE") != nullptr;  // (a made-up title, no server needed: a test aid)
+    if (testTitle && !titleShown_) {
+        titleText_ = {TextSpan{"Falcon"}};
+        subtitleText_ = {TextSpan{"C++ EDITION", 0xFFAA00, true}};
+        titleAt_ = std::chrono::steady_clock::now();
+        titleShown_ = true;
+        titleFadeIn_ = 0.05;
+        titleStay_ = 600.0;
+    }
+    if (!titleShown_ || titleText_.empty()) return;
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - titleAt_).count();
+    if (elapsed > titleFadeIn_ + titleStay_ + titleFadeOut_) {
+        titleShown_ = false;
+        return;
+    }
+    double alpha = 1.0;
+    if (elapsed < titleFadeIn_) {
+        alpha = titleFadeIn_ > 0.0 ? elapsed / titleFadeIn_ : 1.0;
+    } else if (elapsed > titleFadeIn_ + titleStay_) {
+        alpha = titleFadeOut_ > 0.0 ? 1.0 - (elapsed - titleFadeIn_ - titleStay_) / titleFadeOut_ : 0.0;
+    }
+    const std::uint32_t alphaBits = static_cast<std::uint32_t>(std::clamp(alpha, 0.0, 1.0) * 255.0) << 24;
+    const auto scaled = [&](const StyledText& text, float scale, float centreY) {
+        const int textWidth = styledWidth(g, text);
+        g.pushPose();
+        g.pose().translate(static_cast<float>(guiWidth) / 2.0f, centreY);
+        g.pose().scale(scale);
+        drawStyled(g, text, -static_cast<float>(textWidth) / 2.0f, -static_cast<float>(Font::kLineHeight) / 2.0f, 0xFFFFFF, true, alphaBits);
+        g.popPose();
+    };
+    scaled(titleText_, 4.0f, static_cast<float>(guiHeight) / 2.0f - 60.0f);
+    if (!subtitleText_.empty()) scaled(subtitleText_, 2.0f, static_cast<float>(guiHeight) / 2.0f - 60.0f + 40.0f);
 }
 
 }  // namespace falcon

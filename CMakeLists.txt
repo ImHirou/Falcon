@@ -267,6 +267,11 @@ add_library(falcon_base
     src/gfx/gui_renderer.cpp
     src/gfx/render_target.cpp
     src/gfx/panorama_renderer.cpp
+    src/gfx/shader_pipeline.cpp
+    src/gfx/glsl_preprocessor.cpp
+    src/gfx/iris_pipeline.cpp
+    src/shaderpacks/shader_packs.cpp
+    src/shaderpacks/iris_programs.cpp
     src/platform/window.cpp
     src/platform/dirs.cpp
     src/platform/key_names.cpp
@@ -276,10 +281,14 @@ add_library(falcon_base
     src/platform/system_info.cpp
     src/platform/ownership.cpp
     src/platform/http.cpp
+    src/platform/image_decode.cpp
     src/platform/mapped_file.cpp
     src/platform/file_lock.cpp
     src/platform/sampling_profiler.cpp
 )
+if(WIN32)
+    target_link_libraries(falcon_base PRIVATE windowscodecs)  # the system's picture codecs, for the WebP pictures Modrinth serves
+endif()
 add_library(falcon::base ALIAS falcon_base)
 if(FALCON_VULKAN)
     # (VK_NO_PROTOTYPES: every Vulkan function is loaded by hand, so nothing is linked against a Vulkan library.)
@@ -439,6 +448,7 @@ add_library(falcon_core
     src/net/last_seen.cpp
     src/net/skin_fetcher.cpp
     src/net/server_commands.cpp
+    src/shaderpacks/modrinth.cpp
     src/audio/vorbis_impl.c
     src/audio/miniaudio_impl.cpp
     src/audio/ogg.cpp

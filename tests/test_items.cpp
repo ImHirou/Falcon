@@ -25,7 +25,7 @@ void test_hotbar_highlight() {
     h.tick(S("dirt"), 0.5);                     // the option scales the time: 20 ticks
     CHECK(h.timer() == 20);
     ItemStack named = S("dirt");
-    named.customName = "Mud";
+    named.customName = parseLegacyFormatting("Mud");
     h.tick(named, 1.0);                         // a new name counts as another item
     CHECK(h.timer() == 40);
     const HotbarLayout l = computeHotbarLayout(427, 240, true);
@@ -254,7 +254,7 @@ void test_item_names_real(const std::filesystem::path& assetsRoot) {
     CHECK(itemDisplayName(S("stone"), language) == "Stone" && itemDisplayName(S("diamond_pickaxe"), language) == "Diamond Pickaxe" &&
           itemDisplayName(S("oak_planks"), language) == "Oak Planks");
     ItemStack named = S("stone");
-    named.customName = "Rock";
+    named.customName = parseLegacyFormatting("Rock");
     CHECK(itemDisplayName(named, language) == "Rock");
     const auto sword = itemTooltipLines(S("diamond_sword"), language, false);
     CHECK(sword.size() == 5 && sword[0].text == "Diamond Sword" && sword[0].argb == 0xFFFFFFFFu && sword[2].text == "When in Main Hand:" &&

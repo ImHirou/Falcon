@@ -171,6 +171,67 @@ GLenum ClientWaitSync(GLsync sync, GLbitfield, GLuint64 timeout) {
 
 void DeleteSync(GLsync) {}
 
+void BindBufferBase(GLenum target, GLuint index, GLuint buffer) {
+    GlState& s = gls();
+    if (target != gl::SHADER_STORAGE_BUFFER) return;
+    if (index >= s.shaderStorageBuffers.size()) s.shaderStorageBuffers.resize(index + 1);
+    s.shaderStorageBuffers[index] = buffer;
+}
+
+void MemoryBarrier(GLbitfield barriers) {
+    // In Vulkan, memory barriers are handled by pipeline barriers between stages.
+    // For SSBO access in compute shaders, we need a pipeline barrier with
+    // VK_ACCESS_SHADER_WRITE_BIT -> VK_ACCESS_SHADER_READ_BIT.
+    // This is a no-op in the emulation layer since we don't track individual buffer accesses.
+    // The actual barrier would be inserted in the compute pipeline execution.
+    (void)barriers;
+}
+
+void DispatchCompute(GLuint numGroupsX, GLuint numGroupsY, GLuint numGroupsZ) {
+    // This is called by the client to dispatch a compute shader.
+    // In the Vulkan backend, this would create a compute pipeline and dispatch it.
+    // For the emulation layer, we just ensure the current program is a compute shader.
+    GlState& s = gls();
+    if (s.program == 0) return;
+    // In a real implementation, this would:
+    // 1. Bind the compute pipeline
+    // 2. Bind descriptor sets for SSBOs/uniforms
+    // 3. vkCmdDispatch(cmd(), numGroupsX, numGroupsY, numGroupsZ)
+    // 4. Insert appropriate memory barriers
+    // For now, this is a stub that the client can call.
+    (void)numGroupsX;
+    (void)numGroupsY;
+    (void)numGroupsZ;
+}
+
+void GetShadingRateImagePaletteNV(GLuint viewport, GLenum* entry, GLuint* count) {
+    (void)viewport; (void)entry; (void)count;
+}
+
+void ShadingRateImageBarrierNV(GLboolean synchronize) {
+    (void)synchronize;
+}
+
+void ShadingRateImagePaletteNV(GLuint viewport, GLsizei count, const GLenum* rates) {
+    (void)viewport; (void)count; (void)rates;
+}
+
+void ShadingRateSampleOrderNV(GLenum order, GLuint pixelWidth, GLuint pixelHeight) {
+    (void)order; (void)pixelWidth; (void)pixelHeight;
+}
+
+void ShadingRateSampleOrderCustomNV(GLenum order, GLuint count, const GLuint* locations) {
+    (void)order; (void)count; (void)locations;
+}
+
+void DrawBuffers(GLsizei n, const GLenum* bufs) {
+    // In Vulkan, draw buffers are specified in the pipeline's color attachment configuration.
+    // This is a no-op in the emulation layer since the framebuffer configuration
+    // handles the draw buffer setup when the framebuffer is created.
+    (void)n;
+    (void)bufs;
+}
+
 }  // namespace glemu
 
 }  // namespace falcon::vulkan

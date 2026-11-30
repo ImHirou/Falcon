@@ -178,6 +178,15 @@ Window::Window(int width, int height, const std::string& title, bool background,
         auto* self = static_cast<Window*>(glfwGetWindowUserPointer(w));
         if (self != nullptr && self->onScroll) self->onScroll(xOffset, yOffset);
     });
+    glfwSetDropCallback(handle_, [](GLFWwindow* w, int count, const char** paths) {
+        auto* self = static_cast<Window*>(glfwGetWindowUserPointer(w));
+        if (self == nullptr || !self->onFilesDropped) return;
+        std::vector<std::string> dropped;
+        for (int i = 0; i < count; ++i) {  // GLFW hands paths as UTF-8
+            if (paths[i] != nullptr) dropped.emplace_back(paths[i]);
+        }
+        self->onFilesDropped(dropped);
+    });
 
     cursors_[static_cast<std::size_t>(CursorType::Default)] =
         glfwCreateStandardCursor(GLFW_ARROW_CURSOR);

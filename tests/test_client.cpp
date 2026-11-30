@@ -27,6 +27,8 @@ int main() {
     test_sound_system_and_music();
     test_now_playing_toast();
     test_zip_archive();
+    test_glsl_preprocessor();
+    test_shader_pack_layouts();
     test_mod_metadata();
     test_mods_folder();
     test_optimization_mods();

@@ -7,6 +7,7 @@
 #include "falcon/ui/widgets.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -75,6 +76,8 @@ public:
     virtual bool keyPressed(int key, int mods);
     // A key that was held has been let go (only the screens that care, like the game mode switcher, listen).
     virtual void keyReleased(int /*key*/, int /*mods*/) {}
+    // Files dropped on the window (the Shaders page installs packs this way); most screens ignore them.
+    virtual void filesDropped(const std::vector<std::filesystem::path>& /*paths*/) {}
     virtual void charTyped(unsigned int codePoint);
     // Whether Escape closes this screen (the main menu is the root and ignores it).
     [[nodiscard]] virtual bool shouldCloseOnEsc() const { return true; }

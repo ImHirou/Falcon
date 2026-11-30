@@ -249,3 +249,38 @@ p { line-height: 1.55; }
 .btn.installed:disabled { background: var(--brand-soft); color: var(--brand); opacity: 1; }
 .mods-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 22px; color: var(--muted); font-size: 13.5px; }
 .mods-more { justify-content: center; }
+
+/* ---------------------------------------------------------------- shaders */
+.shaders-bar { padding: 16px 20px; }
+.shaders-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.shader-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--super); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.shader-tab:hover { color: var(--text); background: var(--hover); }
+.shader-tab.active { color: var(--brand); background: var(--brand-soft); }
+.shaders-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.search { flex: 1 1 260px; min-width: 200px; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 12px; border-radius: 12px; background: var(--super); color: var(--muted); }
+.search:focus-within { box-shadow: 0 0 0 2px var(--brand-soft); color: var(--text-2); }
+.search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 13.5px; user-select: text; }
+.search input::placeholder { color: var(--muted); }
+.select { height: 36px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--super); color: var(--text); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.shaders-note { margin-top: 12px; font-size: 12.5px; }
+.shaders-note .path { font-size: 11.5px !important; }
+.shader-packs { display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.shader-pack { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 14px; background: var(--raised); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04); }
+.shader-pack.iris { box-shadow: inset 0 0 0 1px rgba(61, 219, 180, 0.28); }
+.shader-icon { flex: none; width: 64px; height: 64px; border-radius: 14px; background: var(--super); object-fit: cover; }
+.shader-text { flex: 1; min-width: 0; }
+.shader-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.shader-title { color: var(--text); font-size: 15px; font-weight: 700; }
+.shader-author { color: var(--muted); font-size: 12.5px; }
+.shader-desc { margin: 3px 0 7px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.shader-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 12px; }
+.chip { padding: 1px 8px; border-radius: 999px; background: var(--super); color: var(--text-2); font-size: 11.5px; font-weight: 600; text-transform: capitalize; }
+.shader-action { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 104px; }
+.btn.installed:disabled { background: var(--brand-soft); color: var(--brand); opacity: 1; }
+.shaders-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 22px; color: var(--muted); font-size: 13.5px; }
+.shaders-more { justify-content: center; }
+.remove-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; font-size: 16px; line-height: 1; color: var(--text-2); }
+.remove-icon:hover { color: var(--red); }
+.download-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; font-size: 14px; line-height: 1; }
+.spinner { display: inline-block; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

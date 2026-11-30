@@ -44,4 +44,17 @@ bool multiDrawIndirectAvailable() {
     return !forcedOff && MultiDrawElementsIndirect != nullptr && (contextMajor > 4 || (contextMajor == 4 && contextMinor >= 3));
 }
 
+bool computeShadersAvailable() {
+    static const bool forcedOff = std::getenv("FALCON_NO_COMPUTE") != nullptr;
+    return !forcedOff && DispatchCompute != nullptr && (contextMajor > 4 || (contextMajor == 4 && contextMinor >= 3));
+}
+
+bool vrsAvailable() {
+    static const bool forcedOff = std::getenv("FALCON_NO_VRS") != nullptr;
+    // VRS requires GL_EXT_shading_rate_image or GL_NV_shading_rate_image
+    // Check for the palette function which is part of the extension
+    return !forcedOff && GetShadingRateImagePaletteNV != nullptr &&
+           (contextMajor > 4 || (contextMajor == 4 && contextMinor >= 5));
+}
+
 }  // namespace falcon::gl

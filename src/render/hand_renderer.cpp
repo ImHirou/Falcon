@@ -333,7 +333,8 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
         }
         if (info->generated) {
             // A flat item is its picture pushed out one pixel (ItemModelGenerator): a front and a back face, and a thin face
-            // at every pixel edge next to a transparent pixel.
+            // at every pixel edge next to a transparent pixel. The picture faces +Z, and "firstperson_righthand" turning it by
+            // -90 about Y shows that picture to the player.
             constexpr float z0 = 7.5f / 16.0f, z1 = 8.5f / 16.0f;
             for (std::size_t li = 0; li < info->layers.size(); ++li) {
                 const int layer = models_.layerFor(info->layers[li]);
@@ -458,9 +459,17 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
     const float side = (frame.rightHanded ? 1.0f : -1.0f) * (other ? -1.0f : 1.0f);
     // The item's model comes nearer for the offhand (FIRST_PERSON_LEFT_HAND / RIGHT_HAND are the other way round from the main hand's).
     const DisplayTransform& transform = other == frame.rightHanded ? model.firstLeft : model.firstRight;
-    const bool mirror = other != frame.rightHanded;
+    // ItemTransform.apply's left-hand fix (the x shift and the y and z rotations negated) belongs to the left-hand context, which is the
+    // main hand of a left-handed player and the offhand of a right-handed one. It was applied the other way round, which turned every
+    // held item the wrong way: item/handheld's firstperson_lefthand with the fix gives the right hand's own lean, mirrored to the other
+    // side of the screen, as the game shows it.
+    const bool mirror = other == frame.rightHanded;
 
-    if (!other) gl::Clear(gl::DEPTH_BUFFER_BIT);  // the hand is always in front of the world (once, before both of them)
+    if (frame.preserveDepth) {
+        gl::DepthRange(0.0, 0.005);  // keep the hand in front of the world without wiping depthtex0
+    } else if (!other) {
+        gl::Clear(gl::DEPTH_BUFFER_BIT);  // the hand is always in front of the world (once, before both of them)
+    }
     gl::Enable(gl::DEPTH_TEST);
     // A held item is drawn with its back faces culled, as the game does. A flat item (a pickaxe, a sword) is a front face, a back face and a
     // ring of edge faces; with both sides drawn the back face showed beside the front one, so the tool looked like two sprites on top of each
@@ -476,6 +485,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
 
     if (stack.isEmpty()) {
         if (!other) drawArm(frame, side, swing, equip, swayX, swayY);  // (an empty offhand is no arm on screen)
+        if (frame.preserveDepth) gl::DepthRange(0.0, 1.0);
         return;
     }
     if (model.empty) return;
@@ -508,6 +518,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
         v.block = static_cast<std::uint8_t>(frame.block * 17);
     }
     world.drawHeld(mvp, vertices);
+    if (frame.preserveDepth) gl::DepthRange(0.0, 1.0);
 }
 
 
@@ -573,22 +584,29 @@ void HandRenderer::renderItemInHand(WorldRenderer& world, const Matrix4f& viewPr
     const HeldModel& model = modelFor(stack);
     if (model.empty) return;
     gl::Enable(gl::DEPTH_TEST);
+    // The item is a plate a pixel thick: a face for each side, wound opposite ways. The y flip below turns the model over, which reverses every
+    // winding, so the front is CW here; culled as Back, the far face is dropped and the item is seen once, not twice.
     gl::Enable(gl::CULL_FACE);
     gl::CullFace(gl::BACK);
-    gl::FrontFace(gl::CCW);
+    gl::FrontFace(gl::CW);
     gl::Disable(gl::BLEND);
     M4 armPlace;
     armPlace.m = arm;
     const DisplayTransform& display = left ? model.thirdLeft : model.thirdRight;
-    // ItemInHandLayer.renderArmWithItem: on the arm, X -90, Y 180, to the hand (a sixteenth sideways, an eighth down, ten sixteenths forward); then the item's own display transform
-    // and its 0..1 model centred.
-    const M4 pose = armPlace * rotX(-90.0) * rotY(180.0) * translate(left ? -1.0 / 16.0 : 1.0 / 16.0, 0.125, -0.625) * applyTransform(display, left) * translate(-0.5, -0.5, -0.5);
+    // ItemInHandLayer.submitArmWithItem: to the hand, X -90, Y 180, a sixteenth sideways, an eighth down, ten sixteenths forward;
+    // then the item's own display transform and its 0..1 model centred. The hand matrix (player_body's BodyHands) carries
+    // LivingEntityRenderer's scale(-1, -1, 1), the player model's y-down space; the game lays the item out in that space and the item
+    // model arrives in it already turned over (ItemStackRenderState's submission), which the last scale supplies here: without it the
+    // sword hangs point-down out of the fist, and with the turn made before the placement instead it stands up behind the shoulder.
+    const M4 pose = armPlace * rotX(-90.0) * rotY(180.0) * translate(left ? -1.0 / 16.0 : 1.0 / 16.0, 0.125, -0.625) * applyTransform(display, left) * scaleBy(1.0, -1.0, 1.0) *
+                   translate(-0.5, -0.5, -0.5);
     std::vector<MeshVertex> vertices = model.vertices;
     for (MeshVertex& v : vertices) {
         v.sky = static_cast<std::uint8_t>(sky * 17);
         v.block = static_cast<std::uint8_t>(block * 17);
     }
     world.drawHeld(viewProj * pose.toFloat(), vertices);
+    gl::FrontFace(gl::CCW);
 }
 
 void HandRenderer::renderBlockEntities(WorldRenderer& world, const Matrix4f& viewProj, const std::vector<FallingBlock>& falling, const std::vector<PrimedTnt>& tnt,

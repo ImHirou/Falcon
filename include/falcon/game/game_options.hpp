@@ -51,6 +51,9 @@ struct GameOptions {
     // Resource Packs screen is first closed; the Default pack is implied.
     std::vector<std::string> resourcePacks;
     bool highContrast = false;            // toggled by selecting the High Contrast pack
+    // The shader pack in use (its file name in shaderpacks/, or empty for none): what the Shaders
+    // page applies to the world's picture.
+    std::string shaderPack;
 
     // ---- language ----
     std::string language = "en_us";       // the selected language code (options.txt "lang")
@@ -92,6 +95,7 @@ struct GameOptions {
     double damageTiltStrength = 1.0;
     double glintSpeed = 0.5;
     double glintStrength = 0.75;
+    bool entityWaterGlint = false;
     bool hideLightningFlash = false;
     bool darkMojangStudiosBackground = false;  // "Monochrome Logo"
     double panoramaSpeed = 1.0;           // the panorama's scroll speed

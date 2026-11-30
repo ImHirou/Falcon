@@ -60,6 +60,15 @@ struct RemotePlayer {
     ItemStack stack;                // what is in an item frame
     int frameRotation = 0;          // and how far it is turned (eighths of a turn)
     int standFlags = 0;             // an armor stand: 1 small, 4 has arms, 8 no base plate
+    // A display entity (Display, TextDisplay): the transform the server gives it and, for text, what it says. The index of each field below is
+    // the one the game assigns: Entity's eight (0-7), then Display's fifteen (8-22), then TextDisplay's five (23-27).
+    bool textDisplay = false;
+    std::array<float, 3> dispTranslation{0.0f, 0.0f, 0.0f}, dispScale{1.0f, 1.0f, 1.0f};
+    StyledText displayText;
+    int displayLineWidth = 200;
+    int displayBackground = 0x40000000;
+    int displayOpacity = -1;
+    int displayFlags = 0;  // 1 shadow, 2 see-through, 4 the default background, 8 left, 16 right
     std::array<std::array<float, 3>, 6> standPose{{{0, 0, 0}, {0, 0, 0}, {-10, 0, -10}, {-10, 0, 10}, {-1, 0, -1}, {1, 0, 1}}};  // head, body, left arm, right arm, left leg, right leg (degrees)
     Uuid id{};
     double x = 0, y = 0, z = 0;
@@ -124,6 +133,19 @@ struct PaintingVariantInfo {
     int height = 1;
 };
 
+// One score of an objective (PlayerScoreEntry): whose it is and what it is worth. A score that carries a display name or a number format of its own
+// is shown by the name and the plain number anyway.
+struct ScoreEntry {
+    std::string owner;
+    long value = 0;
+};
+
+// An objective of the server's scoreboard: what its name is shown as and the scores in it, by owner.
+struct ObjectiveInfo {
+    StyledText display;
+    std::map<std::string, ScoreEntry> scores;
+};
+
 // A scoreboard team: its prefix, suffix and colour go round the names of its members (the name tags and the player list).
 struct TeamInfo {
     std::string name;
@@ -146,6 +168,10 @@ struct RemoteHandler {
     std::function<MoveState()> self;  // where the player is now (to confirm a teleport with)
     // The server turns the player (ClientboundPlayerRotationPacket): the angles are already absolute, a relative one having been added to the player's own.
     std::function<void(float yaw, float pitch)> rotate;
+    // set_entity_motion for the player's own entity: knockback, an explosion, a piston, water pushing: the server's velocity
+    // for the body, which the client then moves by (LivingEntity.setDeltaMovement). Without it the two drift apart and an
+    // anti-cheat that predicts movement rubber-bands the player back.
+    std::function<void(double vx, double vy, double vz)> velocity;
     std::function<void(ChunkPos, std::shared_ptr<Chunk>)> chunk;
     std::function<void(ChunkPos, const ChunkLightPatch&)> light;  // the sections of a chunk whose light the server sent again (a block was placed or broken there)
     std::function<void(ChunkPos)> forget;
@@ -174,6 +200,10 @@ struct RemoteHandler {
     std::function<void()> newWorld;  // the server puts the player in another world (a login on a proxy, a respawn to another dimension): what was of the old one is gone
     std::function<void(const TradeOffers&)> merchantOffers;  // a villager's window: what it offers
     std::function<void(int slot)> heldSlot;                          // the server picks the hotbar slot in the hand
+    // The big text in the middle of the screen (ClientboundSetTitleTextPacket, SetSubtitleTextPacket, SetTitlesAnimationPacket, ClearTitlesPacket).
+    std::function<void(const StyledText& title, bool subtitle)> title;
+    std::function<void(int fadeIn, int stay, int fadeOut)> titleTimes;  // in ticks
+    std::function<void(bool reset)> clearTitles;                        // reset: gone at once, else it fades out (Gui.setTimes/setTitle/clearTitles)
     std::function<void(const std::string&)> disconnect;
 };
 
@@ -229,6 +259,10 @@ public:
         if (phase_ == Phase::Play) sendClientInformation(14);
     }
     [[nodiscard]] bool encrypted() const { return connection_.encrypted(); }
+    // What ConnectScreen says while getting in: "connect.connecting" until the server's hello asks for encryption, "connect.encrypting"
+    // while the account is signed in and the key sent, "connect.joining" once the login is finished. Empty in play, where the level's own
+    // loading screen ("Loading terrain...") takes over.
+    [[nodiscard]] const char* connectStatusKey() const;
     [[nodiscard]] bool chatSigned() const { return chatSessionSent_; }  // the chat is signed with the account's key (what a server that enforces secure profiles wants)
     // The server's biomes, by their number, as Falcon's own (0 where the two have no name in common): a chunk the server sends takes the colours of its biome. The numbers come
     // from the registry_data packet of the configuration phase, in the order the server lists the biomes; this turns each name into the number of Falcon's own registry.
@@ -269,6 +303,11 @@ public:
     [[nodiscard]] const StyledText& tabFooter() const { return tabFooter_; }
     // The name of a player as it hangs over the head or stands in the list: the team's prefix and suffix round it, in the team's colour.
     [[nodiscard]] StyledText decoratedName(const Uuid& id) const;
+    // The same for a name that is not a listed player (the owner of a score): the team's prefix and suffix round it, in the team's colour.
+    [[nodiscard]] StyledText decoratedName(const std::string& name) const;
+    // The scoreboard's objectives by name, and the one the server puts on the sidebar (empty when there is none).
+    [[nodiscard]] const std::map<std::string, ObjectiveInfo>& objectives() const { return objectives_; }
+    [[nodiscard]] const std::string& sidebarObjective() const { return sidebar_; }
     [[nodiscard]] const TabEntry* tabEntry(const Uuid& id) const;
     [[nodiscard]] bool nameTagVisible(const Uuid& id) const;
     // One game tick of the other players: they glide to where they were told to be and their limbs swing.
@@ -350,6 +389,7 @@ private:
     };
     std::future<KeysResult> keysResult_;
     ChatKeys chatKeys_;
+    bool encryptionStarted_ = false, loginFinished_ = false;  // (what connectStatusKey says)
     bool haveChatKeys_ = false, chatSessionSent_ = false;
     Uuid chatSessionId_{};
     int chatIndex_ = 0;  // the number of the next signed message in the chain
@@ -375,6 +415,8 @@ private:
     mutable std::unordered_map<std::string, const TeamInfo*> memberIndex_;
     mutable bool memberIndexDirty_ = true;
     StyledText tabHeader_, tabFooter_;
+    std::map<std::string, ObjectiveInfo> objectives_;
+    std::string sidebar_;  // the objective in the sidebar slot (DisplaySlot.SIDEBAR is 1)
     bool chunkBatchOpen_ = false;
 };
 

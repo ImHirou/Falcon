@@ -246,6 +246,38 @@ void test_pack_repository_and_model() {
     CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"pack_format":97}})") == falcon::PackCompatibility::Compatible);
     CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"min_format":98,"max_format":99}})") == falcon::PackCompatibility::TooNew);
     CHECK(falcon::PackRepository::checkFormat("{}") == falcon::PackCompatibility::Broken);
+    // The formats as packs write them now: [major, minor] pairs, and the supported_formats range older packs use.
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"min_format":[79,0],"max_format":[100,3]}})") == falcon::PackCompatibility::Compatible);
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"min_format":[97,1]}})") == falcon::PackCompatibility::Compatible);
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"min_format":[97,2],"max_format":[120,0]}})") == falcon::PackCompatibility::TooNew);
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"pack_format":97,"supported_formats":[97,97]}})") == falcon::PackCompatibility::Compatible);
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"pack_format":97,"supported_formats":[30,50]}})") == falcon::PackCompatibility::TooOld);
+    CHECK(falcon::PackRepository::checkFormat(R"({"pack":{"pack_format":97,"supported_formats":{"min_inclusive":90,"max_inclusive":110}}})") == falcon::PackCompatibility::Compatible);
+    // A pack's overlays: only the ones for this game's format, in the order it lists them.
+    CHECK((falcon::PackRepository::overlaysOf(R"({"pack":{"pack_format":97},"overlays":{"entries":[{"formats":[97,97],"directory":"overlay_97"},{"formats":[20,30],"directory":"overlay_old"},{"formats":[[79,0],[100,3]],"directory":"overlay_wide"}]}})") ==
+           std::vector<std::string>{"overlay_97", "overlay_wide"}));
+    CHECK(falcon::PackRepository::overlaysOf(R"({"pack":{"pack_format":97}})").empty());
+
+    // An overlay's files are read before the pack's own, and a .zip pack's overlay is a folder inside the zip.
+    {
+        const fs::path dir = base / "overlay_pack";
+        fs::create_directories(dir / "assets" / "minecraft" / "textures");
+        std::ofstream(dir / "assets" / "minecraft" / "textures" / "a.txt") << "base";
+        fs::create_directories(dir / "overlay_1" / "assets" / "minecraft" / "textures");
+        std::ofstream(dir / "overlay_1" / "assets" / "minecraft" / "textures" / "a.txt") << "overlay";
+        const falcon::ResourceLocation a("minecraft", "textures/a.txt");
+        const auto folder = falcon::makeOverlayPack({falcon::makeDirectoryPack(dir / "overlay_1")}, falcon::makeDirectoryPack(dir));
+        const auto text = folder->read(a);
+        CHECK(text && std::string(text->begin(), text->end()) == "overlay");
+        CHECK(folder->contains(a));
+        auto zip = falcon::ZipArchive::fromBytes(makeZip({{"assets/minecraft/textures/b.txt", "zip base"},
+                                                          {"overlay_1/assets/minecraft/textures/b.txt", "zip overlay"}}));
+        CHECK(zip.has_value());
+        const falcon::ResourceLocation b("minecraft", "textures/b.txt");
+        const auto layered = falcon::makeOverlayPack({falcon::makeZipPack(*zip, "overlay_1/")}, falcon::makeZipPack(*zip));
+        const auto inner = layered->read(b);
+        CHECK(inner && std::string(inner->begin(), inner->end()) == "zip overlay");
+    }
 
     // A second folder (Falcon's own) is looked in too, and a pack put in either one after the list was made is found when it is looked at again: a folder, and a .zip.
     {
@@ -712,6 +744,25 @@ void test_styled_text() {
         CHECK(legacy[3].text == " donex" && !legacy[3].hasColor && !legacy[3].bold);
     }
     CHECK(falcon::plainText(falcon::parseLegacyFormatting("a\xC2\xA7zb")) == "a\xC2\xA7zb");  // not a code: kept as text
+
+    // MiniMessage: the tags a server puts in item names, alongside the section sign.
+    const auto mini = falcon::parseLegacyFormatting("<red>Legendary</red> Sword");
+    CHECK(mini.size() == 2);
+    if (mini.size() == 2) {
+        CHECK(mini[0].text == "Legendary" && mini[0].hasColor && mini[0].rgb == 0xFF5555);
+        CHECK(mini[1].text == " Sword" && !mini[1].hasColor);
+    }
+    const auto miniBold = falcon::parseLegacyFormatting("<#12abef><b>Bold</b> then</#12abef> tail");
+    CHECK(miniBold.size() == 3 && miniBold[0].rgb == 0x12ABEF && miniBold[0].bold && !miniBold[1].bold && miniBold[1].rgb == 0x12ABEF);
+    if (miniBold.size() == 3) CHECK(miniBold[2].text == " tail" && !miniBold[2].hasColor);
+    const auto gradient = falcon::parseLegacyFormatting("<gradient:#ff0000:#0000ff>abc</gradient>");
+    CHECK(gradient.size() == 3 && gradient[0].rgb == 0xFF0000 && gradient[2].rgb == 0x0000FF);
+    CHECK(falcon::plainText(gradient) == "abc");
+    CHECK(falcon::parseLegacyFormatting("<rainbow>abc</rainbow>").size() == 3);
+    CHECK(falcon::plainText(falcon::parseLegacyFormatting("a < b and <c> d")) == "a < b and <c> d");  // not tags: kept as text
+    // A section sign inside a chat component is a code there too, so no item name shows it as a character.
+    const auto inComponent = falcon::parseChatComponentJson(R"({"text":"\u00a76Gold"})");
+    CHECK(falcon::plainText(inComponent) == "Gold" && inComponent.size() == 1 && inComponent[0].rgb == 0xFFAA00);
 
     // Chat components: a plain string, an object with extra (children inherit), an array, and rubbish.
     CHECK(falcon::plainText(falcon::parseChatComponentJson("\"Hello\"")) == "Hello");

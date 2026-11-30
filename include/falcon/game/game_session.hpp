@@ -7,6 +7,7 @@
 #include "falcon/game/chat.hpp"
 #include "falcon/game/command_tree.hpp"
 #include "falcon/game/frame_stats.hpp"
+#include "falcon/gfx/iris_pipeline.hpp"
 #include "falcon/game/screen_services.hpp"
 #include "falcon/game/hotbar_hud.hpp"
 #include "falcon/game/mining.hpp"
@@ -87,6 +88,11 @@ public:
     void update(double dt, bool active, int framebufferWidth, int framebufferHeight, bool keepTicking = false);
     void tickMods();  // the mods' tick handlers, run by the VM (src/game/game_session_mods.cpp)
     void renderWorld(int framebufferWidth, int framebufferHeight);
+    // The shader pack that draws the chunks itself (nullptr: the game's own world shader).
+    void setIrisPipeline(IrisPipeline* pipeline);
+    // What a shader pack's uniforms are given for a frame: the camera it is drawn with, the far
+    // plane of the world, and the time of day.
+    [[nodiscard]] IrisFrame irisFrame(int framebufferWidth, int framebufferHeight, float seconds, int frameCounter) const;
     // The crosshair, hotbar, the survival bars (hearts, food, experience) and the (F3) debug screen.
     void renderHud(GuiGraphics& graphics, int guiWidth, int guiHeight, bool chatFocused = false);
     // The game's "Loading terrain..." screen (LevelLoadingScreen), drawn instead of the HUD until ready(): the blurred panorama,
@@ -100,6 +106,9 @@ public:
     // Plays on a server instead of in a world of this computer (the server must not check accounts: online-mode=false). False and `error` when it cannot be reached.
     bool connectRemote(const std::string& host, int port, const std::string& username, std::string& error);
     [[nodiscard]] bool isRemote() const { return remote_ != nullptr; }
+    // What ConnectScreen says while a server is still letting the player in ("connect.connecting", "connect.encrypting", "connect.joining"),
+    // empty once the play phase has begun and the level itself is loading.
+    [[nodiscard]] const char* remoteConnectStatus() const;
     // The container a server opened (a chest, a furnace ...): the menu, its title, and whether it is open. The main loop opens the window when consumeContainerOpen() says so, and
     // closes it when the server does (consumeContainerClose()).
     [[nodiscard]] RemoteMenu* remoteMenu() { return remoteMenu_.get(); }
@@ -423,6 +432,9 @@ private:
     [[nodiscard]] int entityUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance = nullptr) const;
     void drawNameTags(GuiGraphics& g, int guiWidth, int guiHeight, const Camera& cam);
     void drawPlayerList(GuiGraphics& g, int guiWidth);
+    // The server's sidebar (Gui.renderScoreboardSidebar) and its big text (Gui.renderTitle).
+    void drawScoreboard(GuiGraphics& g, int guiWidth, int guiHeight);
+    void drawTitles(GuiGraphics& g, int guiWidth, int guiHeight);
     // A flint and steel or a fire charge used on a block (TNT goes off, a campfire or candle lights, else a fire starts next to it). True if it did something.
     bool useFireStarter(const std::string& item, const BlockHit& hit);
     void interact(double dt, bool active);
@@ -563,6 +575,11 @@ private:
     int previousGameType_ = -1;
     bool hudHidden_ = false;
     ChatComponent chat_;
+    // The big text a server sets: Gui's title state, in seconds (Gui.setTimes takes ticks; 10, 70 and 20 of them are the default).
+    StyledText titleText_, subtitleText_;
+    bool titleShown_ = false;
+    std::chrono::steady_clock::time_point titleAt_{};
+    double titleFadeIn_ = 0.5, titleStay_ = 3.5, titleFadeOut_ = 1.0;
     const Font* chatFont_ = nullptr;  // grabbed from the HUD's graphics, so a message can be wrapped when sent
     bool sneakLatched_ = false;   // "toggle" mode for Sneak and Sprint
     bool sprintLatched_ = false;

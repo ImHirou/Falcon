@@ -4,6 +4,7 @@
 #include "falcon/gfx/texture_manager.hpp"
 #include "falcon/platform/cursor.hpp"
 #include "falcon/text/font.hpp"
+#include "falcon/text/styled_text.hpp"
 #include "falcon/ui/sprite_manager.hpp"
 
 #include <cstdint>
@@ -24,6 +25,7 @@ inline constexpr std::uint32_t kWhite = 0xFFFFFFFFu;
 struct TooltipLine {
     std::string text;
     std::uint32_t argb = 0xFFFFFFFFu;
+    StyledText styled{};  // a line of more than one style (an item name the server coloured): drawn instead of `text`
 };
 
 // The draw API the screens use: texture blits, nine-slice sprites and text. Everything is

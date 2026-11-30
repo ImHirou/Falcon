@@ -1,0 +1,53 @@
+#pragma once
+
+#include "falcon/shaderpacks/shader_packs.hpp"
+
+#include <string>
+#include <vector>
+
+namespace falcon {
+
+// One program of an Iris/OptiFine pack with its #includes resolved and its #if branches chosen, as
+// the pack's preprocessor leaves it. `vertexFile` is empty for a full-screen program (setup,
+// begin, deferred*, composite*, final): Iris draws those over the whole screen with its own vertex
+// shader, `irisFullscreenVertexSource`.
+struct IrisProgram {
+    std::string name;          // "gbuffers_terrain", "shadow", "composite2", "final"
+    std::string vertexFile;    // path inside the pack, "" when the program has no vertex stage
+    std::string fragmentFile;
+    std::string vertexSource;    // preprocessed; without the declarations irisProgramSource adds
+    std::string fragmentSource;
+    bool shadow = false;     // drawn into the shadow map (the shadow* programs)
+    bool fullscreen = false;
+    bool compute = false;    // a compute program (shadowcomp): needs OpenGL 4.3
+    // The colortex each fragment output writes, from the program's /* DRAWBUFFERS:012 */ comment.
+    std::vector<int> drawBuffers;
+    std::vector<std::string> errors;  // what the preprocessor reported, as "file:line: ..."
+};
+
+struct IrisTexture {
+    std::string stage;    // "", "gbuffers", "deferred", "composite", "shadow", ...
+    std::string sampler;  // "noise", "gaux4", "colortex3", ...
+    Image image;
+};
+
+// Every program the pack has, in the order Iris runs them: setup, begin, the shadow programs, the
+// gbuffers, the deferred ones, the composite ones and final. Both layouts are read: the current
+// one (shaders/program/<name>.glsl, each file holding its stages under VERTEX_SHADER and
+// FRAGMENT_SHADER) and the older one (shaders/<name>.vsh and .fsh).
+[[nodiscard]] std::vector<IrisProgram> readIrisPrograms(const ShaderPacks& packs, const ShaderPackInfo& pack);
+
+// Custom textures declared in shaders/shaders.properties (texture.<sampler> or texture.<stage>.<sampler>).
+[[nodiscard]] std::vector<IrisTexture> readIrisTextures(const ShaderPacks& packs, const ShaderPackInfo& pack);
+
+// The source to hand to the compiler for one stage of a program: Iris's declarations of the
+// attributes, uniforms and samplers a pack uses without declaring them, the shims for the
+// fixed-function names old packs write (gl_Vertex, ftransform, texture2D, ...), then the pack.
+[[nodiscard]] std::string irisProgramSource(const IrisProgram& program, bool vertex);
+
+// The vertex shader Iris gives a full-screen program: the quad covering the screen, with the
+// texture coordinates and flat values (`upVec`, `sunVec`, ...) the pack's fragment shader reads.
+// Built per program: the interpolation qualifiers must match the fragment's own declarations.
+[[nodiscard]] std::string irisFullscreenVertexSource(const std::string& fragmentSource);
+
+}  // namespace falcon

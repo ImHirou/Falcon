@@ -26,7 +26,7 @@ void test_item_stack_rules() {
     // Like items stack only when the components match.
     ItemStack a = S("stone", 1), b = S("stone", 5);
     CHECK(isSameItemSameComponents(a, b) && isSameItem(a, b));
-    b.customName = "Rock";
+    b.customName = parseLegacyFormatting("Rock");
     CHECK(!isSameItemSameComponents(a, b) && isSameItem(a, b));
     CHECK(!isSameItemSameComponents(S("stone"), S("dirt")));
     CHECK(isSameItemSameComponents(ItemStack(), ItemStack()));

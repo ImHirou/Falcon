@@ -1,0 +1,97 @@
+// The GLSL preprocessor of the shader packs, and a pack whose shaders live in a folder inside its zip.
+#include "test_support.hpp"
+
+#include "falcon/gfx/glsl_preprocessor.hpp"
+#include "falcon/shaderpacks/iris_programs.hpp"
+#include "falcon/shaderpacks/shader_packs.hpp"
+
+#include <optional>
+
+void test_glsl_preprocessor() {
+    const std::map<std::string, std::string> files = {
+        {"main.fsh",
+         "#include \"/lib/a.glsl\"\n"
+         "#define SCALE 2\n"
+         "#define TWICE(x) ((x) + (x))\n"
+         "#if ENABLED && SCALE > 1\n"
+         "#include \"b.glsl\"\n"
+         "#elif defined(ENABLED)\n"
+         "#error the wrong branch was taken\n"
+         "#else\n"
+         "#error no branch was taken\n"
+         "#endif\n"
+         "#ifdef MISSING\n"
+         "#error a name that is not defined\n"
+         "#endif\n"
+         "float c() { return TWICE(SCALE); }\n"},
+        {"lib/a.glsl", "#ifndef A_GUARD\n#define A_GUARD\nfloat a() { return 1.0; }\n#endif\n"},
+        {"b.glsl", "float b() { return SCALE * 2.0; }\n"},
+        {"sub/relative.fsh", "#include \"../b.glsl\"\n"},
+        {"missing.fsh", "#include \"/lib/nothing.glsl\"\n"},
+    };
+    const auto read = [&files](const std::string& path) -> std::optional<std::string> {
+        const auto it = files.find(path);
+        if (it == files.end()) return std::nullopt;
+        return it->second;
+    };
+
+    falcon::GlslPreprocessor preprocessor(read, {{"ENABLED", "1"}});
+    const     falcon::GlslPreprocessResult result = preprocessor.run("main.fsh");
+    CHECK(result.errors.empty());
+    CHECK(result.files.size() == 3);
+    CHECK(result.source.find("float a() { return 1.0; }") != std::string::npos);
+    CHECK(result.source.find("float b() { return 2 * 2.0; }") != std::string::npos);   // (the macro is expanded in the included file)
+    CHECK(result.source.find("float c() { return ((2) + (2)); }") != std::string::npos);  // (a function-like macro)
+    CHECK(result.source.find("#error") == std::string::npos);                            // (a branch that was not taken)
+
+    // A path that does not start with '/' comes from the including file's own folder.
+    falcon::GlslPreprocessor relative(read);
+    CHECK(relative.run("sub/relative.fsh").source.find("float b()") != std::string::npos);
+
+    // A missing include is reported with the place it was asked for, and the pack still loads.
+    falcon::GlslPreprocessor missing(read);
+    const falcon::GlslPreprocessResult broken = missing.run("missing.fsh");
+    CHECK(broken.errors.size() == 1);
+    CHECK(!broken.errors.empty() && broken.errors[0].find("lib/nothing.glsl") != std::string::npos);
+}
+
+void test_shader_pack_layouts() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "falcon_shader_pack_test";
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
+    std::filesystem::create_directories(folder, ec);
+
+    // A zip made by compressing the pack's folder: shaders/ is one level down.
+    const std::vector<ZipFile> files = {
+        {"Nested/shaders/shaders.properties", "oldHandLight = false\n"},
+        {"Nested/shaders/lib/common.glsl", "#define SCALE 1.0\n"},
+        {"Nested/shaders/program/final.glsl",
+         "#include \"/lib/common.glsl\"\n"
+         "#ifdef FRAGMENT_SHADER\n"
+         "void main() { gl_FragColor = vec4(SCALE); }\n"
+         "#endif\n"},
+    };
+    writeBytes(folder / "Nested.zip", makeZip(files));
+
+    falcon::ShaderPacks packs(folder);
+    const falcon::ShaderPackInfo* pack = packs.find("Nested.zip");
+    CHECK(pack != nullptr);
+    if (pack != nullptr) {
+        CHECK(pack->root == "Nested/");
+        CHECK(pack->iris);
+        CHECK(packs.readShaderFile(*pack, "shaders/lib/common.glsl").has_value());
+
+        const std::vector<falcon::IrisProgram> programs = falcon::readIrisPrograms(packs, *pack);
+        CHECK(programs.size() == 1);
+        if (!programs.empty()) {
+            CHECK(programs[0].name == "final");
+            CHECK(programs[0].fullscreen);
+            CHECK(programs[0].vertexSource.empty());
+            CHECK(programs[0].fragmentSource.find("float") == std::string::npos);  // (the include's #define left nothing else)
+            CHECK(programs[0].fragmentSource.find("void main()") != std::string::npos);
+            CHECK(falcon::irisProgramSource(programs[0], false).find("#version 330 core") == 0);
+        }
+    }
+
+    std::filesystem::remove_all(folder, ec);
+}

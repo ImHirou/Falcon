@@ -772,6 +772,7 @@ const StateRender* BlockModels::bake(Block block) const {
         out->fluidStill = layerFor(out->isLava ? "block/lava_still" : "block/water_still");
         out->fluidFlow = layerFor(out->isLava ? "block/lava_flow" : "block/water_flow");
         out->fluidTint = out->isLava ? -1 : 0;
+        out->particleLayer = out->fluidStill;
         out->type = out->isLava ? RenderType::Opaque : RenderType::Translucent;
         out->tintSource = static_cast<std::uint8_t>(out->isLava ? TintSource::None : TintSource::Water);
     } else if (!info.has(kStateHasModel) || info.has(kStateAir)) {
@@ -779,6 +780,7 @@ const StateRender* BlockModels::bake(Block block) const {
     } else {
         const BlockStateSpec& spec = blockState(type.name);
         std::vector<const std::vector<VariantSpec>*> chosen;
+        std::string firstModel;  // (whose "particle" picture the block's bits are made of)
         if (spec.multipart) {
             for (const PartSpec& part : spec.parts) {
                 if (!part.when || matchesWhen(*part.when, block)) chosen.push_back(&part.variants);
@@ -794,6 +796,7 @@ const StateRender* BlockModels::bake(Block block) const {
         for (const auto* variants : chosen) {
             ModelPart part;
             for (const VariantSpec& v : *variants) {
+                if (firstModel.empty()) firstModel = v.model;
                 ModelVariant mv;
                 mv.quads = bakeModel(v.model, v.x, v.y, v.uvlock);
                 mv.weight = v.weight;
@@ -803,6 +806,20 @@ const StateRender* BlockModels::bake(Block block) const {
             if (!part.variants.empty()) out->parts.push_back(std::move(part));
         }
         out->kind = out->parts.empty() ? RenderKind::Nothing : RenderKind::Model;
+        // Model.getParticleIcon: the model's "particle" texture (inherited from its parents), which is the picture the game's
+        // BreakingItemParticle shows. Without one the game uses the missing texture; using a face instead would make a grass block throw grass.
+        if (!firstModel.empty()) {
+            if (const auto model = loadModel(stripNamespace(firstModel))) {
+                std::string ref;
+                if (const auto p = model->textures.find("particle"); p != model->textures.end()) ref = p->second;
+                for (int guard = 0; guard < 16 && !ref.empty() && ref[0] == '#'; ++guard) {
+                    const auto it = model->textures.find(ref.substr(1));
+                    if (it == model->textures.end()) { ref.clear(); break; }
+                    ref = it->second;
+                }
+                if (!ref.empty() && ref[0] != '#') out->particleLayer = layerFor(stripNamespace(ref));
+            }
+        }
 
         // A single plain cube is merged greedily instead of drawn quad by quad.
         if (out->kind == RenderKind::Model && out->parts.size() == 1 && out->parts[0].variants.size() == 1 &&

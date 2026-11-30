@@ -107,6 +107,52 @@ inline constexpr GLenum SYNC_GPU_COMMANDS_COMPLETE = 0x9117;
 inline constexpr GLbitfield SYNC_FLUSH_COMMANDS_BIT = 0x1;
 inline constexpr GLenum VERSION = 0x1F02;
 
+// Compute shader (OpenGL 4.3)
+inline constexpr GLenum COMPUTE_SHADER = 0x91B9;
+inline constexpr GLenum COMPUTE_WORK_GROUP_SIZE = 0x8267;
+inline constexpr GLenum MAX_COMPUTE_WORK_GROUP_COUNT = 0x91BE;
+inline constexpr GLenum MAX_COMPUTE_WORK_GROUP_SIZE = 0x91BF;
+inline constexpr GLenum MAX_COMPUTE_WORK_GROUP_INVOCATIONS = 0x90EB;
+inline constexpr GLenum SHADER_STORAGE_BUFFER = 0x90D2;
+inline constexpr GLenum SHADER_STORAGE_BUFFER_BINDING = 0x90D3;
+inline constexpr GLenum SHADER_STORAGE_BUFFER_START = 0x90D4;
+inline constexpr GLenum SHADER_STORAGE_BUFFER_SIZE = 0x90D5;
+inline constexpr GLenum MAX_SHADER_STORAGE_BUFFER_BINDINGS = 0x90DD;
+inline constexpr GLenum MAX_SHADER_STORAGE_BLOCK_SIZE = 0x90DE;
+inline constexpr GLenum DISPATCH_INDIRECT_BUFFER = 0x90EE;
+inline constexpr GLenum SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT = 0x90DF;
+
+// Variable Rate Shading (VRS) - GL_EXT_shading_rate_image / GL_NV_shading_rate_image
+inline constexpr GLenum SHADING_RATE_IMAGE = 0x9563;
+inline constexpr GLenum SHADING_RATE_IMAGE_PALETTE_COUNT = 0x9564;
+inline constexpr GLenum SHADING_RATE_IMAGE_PALETTE_SIZE = 0x9565;
+inline constexpr GLenum SHADING_RATE_IMAGE_TILE_SIZE = 0x9566;
+inline constexpr GLenum SHADING_RATE_IMAGE_BINDING = 0x9567;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_PIXEL = 0x9568;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_1X2_PIXELS = 0x9569;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_2X1_PIXELS = 0x956A;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_2X2_PIXELS = 0x956B;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_4X2_PIXELS = 0x956C;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_2X4_PIXELS = 0x956D;
+inline constexpr GLenum SHADING_RATE_1_INVOCATION_PER_4X4_PIXELS = 0x956E;
+inline constexpr GLenum SHADING_RATE_2_INVOCATIONS_PER_PIXEL = 0x956F;
+inline constexpr GLenum SHADING_RATE_4_INVOCATIONS_PER_PIXEL = 0x9570;
+inline constexpr GLenum SHADING_RATE_8_INVOCATIONS_PER_PIXEL = 0x9571;
+inline constexpr GLenum SHADING_RATE_16_INVOCATIONS_PER_PIXEL = 0x9572;
+
+// GBuffer / Multi-target rendering (GL 3.0+)
+inline constexpr GLenum RG = 0x8227;
+inline constexpr GLenum RG16F = 0x822F;
+inline constexpr GLenum HALF_FLOAT = 0x140B;
+inline constexpr GLenum COLOR_ATTACHMENT1 = 0x8CE1;
+inline constexpr GLenum COLOR_ATTACHMENT2 = 0x8CE2;
+inline constexpr GLenum COLOR_ATTACHMENT3 = 0x8CE3;
+inline constexpr GLenum DRAW_BUFFER0 = 0x8825;
+inline constexpr GLenum DRAW_BUFFER1 = 0x8826;
+inline constexpr GLenum DRAW_BUFFER2 = 0x8827;
+inline constexpr GLenum DRAW_BUFFER3 = 0x8828;
+inline constexpr GLenum DRAW_BUFFERS = 0x8824;  // For glDrawBuffers
+
 // X(return type, name without the "gl" prefix, parameter list)
 #define FALCON_GL_FUNCTIONS(X)                                                                  \
     X(void, Clear, (GLbitfield))                                                              \
@@ -115,6 +161,8 @@ inline constexpr GLenum VERSION = 0x1F02;
     X(void, Scissor, (GLint, GLint, GLsizei, GLsizei))                                        \
     X(void, Enable, (GLenum))                                                                 \
     X(void, Disable, (GLenum))                                                                \
+    X(void, Enablei, (GLenum, GLuint))                                                        \
+    X(void, Disablei, (GLenum, GLuint))                                                       \
     X(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))                              \
     X(void, PixelStorei, (GLenum, GLint))                                                     \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*))              \
@@ -156,18 +204,21 @@ inline constexpr GLenum VERSION = 0x1F02;
     X(void, UseProgram, (GLuint))                                                             \
     X(GLint, GetUniformLocation, (GLuint, const GLchar*))                                     \
     X(void, Uniform1i, (GLint, GLint))                                                        \
+    X(void, Uniform2i, (GLint, GLint, GLint))                                                 \
     X(void, Uniform1f, (GLint, GLfloat))                                                      \
     X(void, Uniform2f, (GLint, GLfloat, GLfloat))                                             \
+    X(void, Uniform3f, (GLint, GLfloat, GLfloat, GLfloat))                                    \
+    X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat))                           \
     X(void, GenFramebuffers, (GLsizei, GLuint*))                                              \
     X(void, DeleteFramebuffers, (GLsizei, const GLuint*))                                     \
     X(void, BindFramebuffer, (GLenum, GLuint))                                                \
     X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))                    \
+    X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
     X(GLenum, CheckFramebufferStatus, (GLenum))                                               \
     X(void, UniformMatrix4fv, (GLint, GLsizei, GLboolean, const GLfloat*))                    \
-    X(void, Uniform3f, (GLint, GLfloat, GLfloat, GLfloat))                                    \
-    X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat))                           \
     X(void, DepthFunc, (GLenum))                                                              \
     X(void, DepthMask, (GLboolean))                                                           \
+    X(void, DepthRange, (double, double))                                                     \
     X(void, CullFace, (GLenum))                                                               \
     X(void, FrontFace, (GLenum))                                                              \
     X(void, TexImage3D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*)) \
@@ -183,7 +234,11 @@ inline constexpr GLenum VERSION = 0x1F02;
     X(void, VertexAttribDivisor, (GLuint, GLuint))                                            \
     X(GLsync, FenceSync, (GLenum, GLbitfield))                                                \
     X(GLenum, ClientWaitSync, (GLsync, GLbitfield, GLuint64))                                 \
-    X(void, DeleteSync, (GLsync))
+    X(void, DeleteSync, (GLsync))                                                             \
+    X(void, DispatchCompute, (GLuint, GLuint, GLuint))                                        \
+    X(void, MemoryBarrier, (GLbitfield))                                                      \
+    X(void, BindBufferBase, (GLenum, GLuint, GLuint))                                         \
+    X(void, DrawBuffers, (GLsizei, const GLenum*))
 
 #define FALCON_GL_DECLARE(ret, name, args)       \
     using PFN_##name = ret(APIENTRY*) args;    \
@@ -193,7 +248,13 @@ FALCON_GL_FUNCTIONS(FALCON_GL_DECLARE)
 
 // Entry points of newer OpenGL versions, loaded when the context has them and used only after checking multiDrawIndirectAvailable().
 #define FALCON_GL_OPTIONAL_FUNCTIONS(X) \
-    X(void, MultiDrawElementsIndirect, (GLenum, GLenum, const void*, GLsizei, GLsizei))
+    X(void, MultiDrawElementsIndirect, (GLenum, GLenum, const void*, GLsizei, GLsizei)) \
+    X(void, DispatchComputeIndirect, (GLintptr)) \
+    X(void, GetShadingRateImagePaletteNV, (GLuint, GLenum*, GLuint*)) \
+    X(void, ShadingRateImageBarrierNV, (GLboolean)) \
+    X(void, ShadingRateImagePaletteNV, (GLuint, GLsizei, const GLenum*)) \
+    X(void, ShadingRateSampleOrderNV, (GLenum, GLuint, GLuint)) \
+    X(void, ShadingRateSampleOrderCustomNV, (GLenum, GLuint, const GLuint*))
 #define FALCON_GL_DECLARE_OPTIONAL(ret, name, args) \
     using PFN_##name = ret(APIENTRY*) args;         \
     extern PFN_##name name;
@@ -205,6 +266,10 @@ extern int contextMajor;
 extern int contextMinor;
 // glMultiDrawElementsIndirect with a base instance per command (OpenGL 4.3): one call draws a whole list of sections.
 [[nodiscard]] bool multiDrawIndirectAvailable();
+// Compute shaders (OpenGL 4.3): for GPU-side terrain/mesh generation.
+[[nodiscard]] bool computeShadersAvailable();
+// Variable Rate Shading (VRS): for reducing shading rate on distant geometry.
+[[nodiscard]] bool vrsAvailable();
 
 // Resolves every entry point. Throws std::runtime_error listing any that are missing.
 void load();

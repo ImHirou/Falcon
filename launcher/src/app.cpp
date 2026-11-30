@@ -1,6 +1,9 @@
 #include "app.hpp"
 
+#include "falcon/platform/dirs.hpp"
+#include "falcon/shaderpacks/shader_packs.hpp"
 #include "falcon/mods/mod_info.hpp"
+#include "falcon/util/options_file.hpp"
 #include "avatar.hpp"
 #include "secure_store.hpp"
 #include "util.hpp"
@@ -183,6 +186,13 @@ fs::path clientLogFile() {
 App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClient)
     : http_(http), options_(std::move(options)), hooks_(std::move(hooks)), client_(bundledClient), auth_(http, options_.clientId), files_(http, dataRoot() / "game", options_.tables), modrinth_(http) {
     const bool mock = options_.mock || !options_.mockState.empty();
+    // The shader pack the client last had on (it keeps the choice in falcon_options.txt). Read now so the
+    // Shaders tab starts on the truth instead of showing every installed pack as enabled.
+    std::string enabledShader;
+    if (!mock) {
+        const falcon::OptionsFile gameOptions = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+        enabledShader = gameOptions.getString("shaderPack");
+    }
     state_ = json{{"phase", "boot"},
                   {"app", {{"version", FALCON_LAUNCHER_VERSION}, {"mock", mock}, {"gameVersion", options_.gameVersion}, {"clientBundled", !client_.empty()}, {"gameDir", narrow(files_.versionDir(options_.gameVersion).wstring())}, {"platform", kPlatform}}},
                   {"setup", {{"steps", json::array()}, {"error", nullptr}}},
@@ -190,7 +200,8 @@ App::App(HttpClient& http, AppOptions options, AppHooks hooks, Blob bundledClien
                   {"account", nullptr},
                   {"game", {{"status", "unknown"}, {"phase", ""}, {"label", ""}, {"done", 0}, {"total", 0}, {"error", nullptr}, {"version", options_.gameVersion}, {"data", mock || files_.findGameData(options_.gameVersion).has_value()}}},
                   {"settings", {{"keepOpen", true}}},
-                  {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"blocked", json::array()}}}};
+                  {"mods", {{"dir", narrow(modsDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"blocked", json::array()}}},
+                  {"shaders", {{"dir", narrow(shaderpacksDir().wstring())}, {"gameVersion", options_.gameVersion}, {"installed", json::object()}, {"busy", json::object()}, {"enabled", enabledShader}}}};
 }
 
 App::~App() { shutdown(); }
@@ -392,11 +403,62 @@ std::string App::handleMessage(const std::string& message) {
         enqueueMods([this, id, projectId, title, loader] { installModTask(id, projectId, title, loader); });
         return {};
     }
+    if (method == "searchShaders") {
+        const std::string text = stringParam(params, "query");
+        enqueueMods([this, id, text] { searchShadersTask(id, text); });
+        return {};  // (the answer comes through hooks_.emit when the network has answered)
+    }
+    if (method == "installShader") {
+        const std::string projectId = stringParam(params, "projectId");
+        if (!Modrinth::isProjectId(projectId)) return fail("bad_project", "That is not a Modrinth project.");
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (state_["shaders"]["busy"].contains(projectId)) return fail("busy", "That shader pack is already being installed.");
+        }
+        const std::string title = stringParam(params, "title").substr(0, 200);
+        mutate([&](json& s) { s["shaders"]["busy"][projectId] = "Downloading…"; });
+        enqueueMods([this, id, projectId, title] { installShaderTask(id, projectId, title); });
+        return {};
+    }
+    if (method == "enableShader") {
+        const std::string packId = stringParam(params, "id");
+        if (packId.empty()) return fail("bad_shader", "No shader pack id.");
+        // The id is the pack's file name, the name the client looks it up by.
+        const falcon::ShaderPacks shaderPacks(shaderpacksDir());
+        if (shaderPacks.find(packId) == nullptr) return fail("bad_shader", "No shader pack called " + packId + ".");
+        mutate([&](json& s) { s["shaders"]["enabled"] = packId; });
+        // The client reads its shader choice from falcon_options.txt (key "shaderPack", no space after the colon:
+        // its parser keeps the text after ':' exactly). Written through the same reader/writer the game uses, so the
+        // rest of the player's settings survive.
+        falcon::OptionsFile options = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+        options.set("shaderPack", packId);
+        if (!options.save(clientGameDir() / "falcon_options.txt")) logLine("could not save the shader choice to falcon_options.txt");
+        answerLater(id, true, nlohmann::json{});
+        return {};
+    }
+    if (method == "removeShader") {
+        const std::string packId = stringParam(params, "id");
+        if (packId.empty()) return fail("bad_shader", "No shader pack id.");
+        bool wasEnabled = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            wasEnabled = state_["shaders"]["enabled"] == packId;
+        }
+        if (wasEnabled) {
+            mutate([&](json& s) { s["shaders"]["enabled"] = ""; });
+            falcon::OptionsFile options = falcon::OptionsFile::load(clientGameDir() / "falcon_options.txt");
+            options.set("shaderPack", std::string());
+            options.save(clientGameDir() / "falcon_options.txt");
+        }
+        enqueueMods([this, id, packId] { removeShaderTask(id, packId); });
+        return {};
+    }
     if (method == "openFolder") {
         const std::string which = stringParam(params, "which");
         fs::path folder = dataRoot();
         if (which == "logs") folder /= "logs";
         else if (which == "mods") folder = modsDir();
+        else if (which == "shaderpacks") folder = shaderpacksDir();
         else if (which == "game") folder = files_.versionDir(options_.gameVersion);
         std::error_code ec;
         fs::create_directories(folder, ec);
@@ -1080,6 +1142,12 @@ fs::path App::modsDir() const { return dataRoot() / "mods"; }
 
 fs::path App::modsIndexFile() const { return dataRoot() / "mods.json"; }
 
+fs::path App::shaderpacksDir() const { return clientGameDir() / "shaderpacks"; }
+
+fs::path App::shaderpacksIndexFile() const { return dataRoot() / "shaderpacks.json"; }
+
+fs::path App::clientGameDir() const { return falcon::minecraftDir().value_or(dataRoot()); }
+
 // The mods this launcher installed, as it noted them (mods.json), those whose file is still in the mods folder.
 json App::loadInstalledMods() const {
     json out = json::object();
@@ -1092,6 +1160,36 @@ json App::loadInstalledMods() const {
     for (const auto& [projectId, entry] : index.items()) {
         if (!entry.is_object() || !entry.contains("file") || !entry["file"].is_string()) continue;
         if (fs::exists(modsDir() / fs::path(widen(entry["file"].get<std::string>())), ec)) out[projectId] = entry;
+    }
+    return out;
+}
+
+// The shader packs this launcher installed, as it noted them (shaderpacks.json), those whose file is still in the shaderpacks folder.
+// Each entry carries what the Shaders page draws (name, author, whether it is an Iris pack) and `id`: the name the
+// client knows the pack by (its file name), which is what Enable and Remove send back.
+json App::loadInstalledShaders() const {
+    json out = json::object();
+    if (options_.mock || !options_.mockState.empty()) return out;
+    std::string text;
+    if (!readFile(shaderpacksIndexFile(), text)) return out;
+    const json index = json::parse(text, nullptr, false);
+    if (!index.is_object()) return out;
+    const falcon::ShaderPacks packs(shaderpacksDir());
+    for (const auto& [projectId, entry] : index.items()) {
+        if (!entry.is_object() || !entry.contains("file") || !entry["file"].is_string()) continue;
+        const std::string file = entry["file"].get<std::string>();
+        const falcon::ShaderPackInfo* pack = packs.find(file);
+        if (pack == nullptr) continue;  // (the file was deleted by hand: it is no longer installed)
+        out[projectId] = json{{"id", pack->id},
+                              {"projectId", projectId},
+                              {"name", pack->name},
+                              {"description", pack->description},
+                              {"author", pack->author},
+                              {"version", pack->version.empty() ? entry.value("version", "") : pack->version},
+                              {"file", file},
+                              {"icon", ""},
+                              {"iris", pack->iris},
+                              {"native", pack->native}};
     }
     return out;
 }
@@ -1276,6 +1374,156 @@ void App::installModTask(const json& id, std::string projectId, std::string titl
     index[projectId] = entry;
     writeFileAtomic(modsIndexFile(), dump(index));
     finish(entry, nullptr);
+}
+
+// Shader pack tasks ---------------------------------------------------------------
+
+void App::searchShadersTask(const json& id, std::string text) {
+    if (options_.mock || !options_.mockState.empty()) {
+        if (!modsSleep(450)) return;
+        return answerLater(id, true, mockShaderSearch(text));
+    }
+    ShaderQuery query;
+    query.text = text;
+    query.gameVersion = options_.gameVersion;
+    query.offset = 0;
+    query.limit = kModsPageSize;  // same page size as mods
+    {  // (the shaderpacks folder is the truth about what is installed)
+        const json installed = loadInstalledShaders();
+        mutate([&](json& s) { s["shaders"]["installed"] = installed; });
+    }
+    const auto page = modrinth_.searchShaders(query);
+    if (!page) return answerLater(id, false, errorJson(page.error));
+    std::vector<std::string> urls;
+    for (const ShaderListing& hit : page->hits) urls.push_back(hit.iconUrl);
+    const std::vector<std::string> icons = modrinth_.icons(urls);
+    json hits = json::array();
+    for (std::size_t i = 0; i < page->hits.size(); ++i) {
+        const ShaderListing& hit = page->hits[i];
+        hits.push_back(json{{"projectId", hit.projectId}, {"slug", hit.slug}, {"title", hit.title}, {"description", hit.description}, {"author", hit.author}, {"icon", icons[i]}, {"downloads", hit.downloads}, {"categories", hit.categories}});
+    }
+    answerLater(id, true, json{{"hits", hits}, {"offset", page->offset}, {"limit", page->limit}, {"total", page->total}, {"query", text}});
+}
+
+void App::installShaderTask(const json& id, std::string projectId, std::string title) {
+    const bool mock = options_.mock || !options_.mockState.empty();
+    const auto finish = [&](const json& installedEntry, const Error* error) {
+        mutate([&](json& s) {
+            s["shaders"]["busy"].erase(projectId);
+            if (error == nullptr) {
+                // The folder is the truth: read it back so the card shows the pack's own name/author/iris.
+                if (mock) s["shaders"]["installed"][projectId] = installedEntry;
+                else s["shaders"]["installed"] = loadInstalledShaders();
+            }
+        });
+        if (error != nullptr) {
+            logLine("the shader pack " + projectId + " was not installed: " + error->code + ": " + error->message);
+            answerLater(id, false, errorJson(*error));
+        } else {
+            answerLater(id, true, json{{"projectId", projectId}, {"file", installedEntry.value("file", "")}, {"version", installedEntry.value("version", "")}});
+        }
+    };
+    if (mock) {
+        if (!modsSleep(900)) {
+            const Error closing{"cancelled", "The launcher is closing."};
+            return finish(json::object(), &closing);
+        }
+        const std::string file = "sample-" + projectId + "-1.0.0.zip";
+        const json entry = {{"id", file},          {"projectId", projectId},
+                            {"name", title.empty() ? projectId : title}, {"description", "Mock shader pack."},
+                            {"author", "Mock Author"}, {"version", "1.0.0"},
+                            {"file", file},         {"icon", ""},
+                            {"iris", true},         {"native", false}};
+        return finish(entry, nullptr);
+    }
+    const auto project = modrinth_.vetProject(projectId);
+    if (!project) {
+        const Error error = project.error;
+        return finish(json::object(), &error);
+    }
+    // Shader packs are not blocked like optimization mods
+    const auto file = modrinth_.chooseFile(projectId, options_.gameVersion, "");
+    if (!file) {
+        const Error error = file.error;
+        return finish(json::object(), &error);
+    }
+    // No dependency checking for shader packs
+    mutate([&](json& s) { s["shaders"]["busy"][projectId] = "Downloading " + file->filename + "…"; });
+    const auto done = modrinth_.install(*file, title.empty() ? projectId : title, shaderpacksDir(), modsCancel_);
+    if (!done) {
+        const Error error = done.error;
+        return finish(json::object(), &error);
+    }
+    std::string text;
+    json index = readFile(shaderpacksIndexFile(), text) ? json::parse(text, nullptr, false) : json::object();
+    if (!index.is_object()) index = json::object();
+    const json entry = {{"title", done->title}, {"version", done->versionNumber}, {"file", done->file}};
+    if (index.contains(projectId) && index[projectId].is_object() && index[projectId].value("file", "") != done->file) {
+        std::error_code ec;
+        fs::remove(shaderpacksDir() / fs::path(widen(index[projectId].value("file", ""))), ec);
+    }
+    index[projectId] = entry;
+    writeFileAtomic(shaderpacksIndexFile(), dump(index));
+    finish(entry, nullptr);
+}
+
+void App::removeShaderTask(const json& id, std::string packId) {
+    falcon::ShaderPacks shaderPacks(shaderpacksDir());
+    if (shaderPacks.find(packId) == nullptr) {
+        answerLater(id, false, errorJson(Error{"not_found", "No shader pack called " + packId + "."}));
+        return;
+    }
+    std::string error;
+    if (!shaderPacks.remove(packId, error)) {
+        answerLater(id, false, errorJson(Error{"remove_failed", error}));
+        return;
+    }
+    // Forget it in the index too (the entry is keyed by Modrinth project, not by the file it removed).
+    std::string text;
+    json index = readFile(shaderpacksIndexFile(), text) ? json::parse(text, nullptr, false) : json::object();
+    if (index.is_object()) {
+        for (auto it = index.begin(); it != index.end();) {
+            if (it->is_object() && it->value("file", "") == packId) it = index.erase(it);
+            else ++it;
+        }
+        writeFileAtomic(shaderpacksIndexFile(), dump(index));
+    }
+    const json installed = loadInstalledShaders();
+    mutate([&](json& s) { s["shaders"]["installed"] = installed; });
+    answerLater(id, true, json{});
+}
+
+// Helper for mock shader search
+struct MockShader {
+    std::string title;
+    std::string slug;
+    std::string description;
+    std::int64_t downloads;
+    std::string iconUrl;
+};
+
+json App::mockShaderSearch(const std::string& text) const {
+    // Return a few mock shader packs
+    json hits = json::array();
+    const std::vector<MockShader> mockShaders = {
+        {"Complementary Shaders", "complementary_shaders", "A beautiful shader pack with realistic lighting and shadows.", 125000, "https://example.com/icon.png"},
+        {"BSL Shaders", "bsl_shaders", "High quality shader pack with customizable options.", 98000, "https://example.com/icon2.png"},
+        {"SEUS PTGI", "seus_ptgi", "Path traced global illumination for Minecraft.", 87000, "https://example.com/icon3.png"},
+    };
+    for (const auto& s : mockShaders) {
+        if (!text.empty() && s.title.find(text) == std::string::npos && s.slug.find(text) == std::string::npos) continue;
+        json entry;
+        entry["projectId"] = s.slug;
+        entry["slug"] = s.slug;
+        entry["title"] = s.title;
+        entry["description"] = s.description;
+        entry["author"] = "Mock Author";
+        entry["icon"] = "";
+        entry["downloads"] = s.downloads;
+        entry["categories"] = json::array({"shader"});
+        hits.push_back(std::move(entry));
+    }
+    return json{{"hits", hits}, {"offset", 0}, {"limit", 12}, {"total", static_cast<int>(hits.size())}, {"query", text}};
 }
 
 }  // namespace launcher

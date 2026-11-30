@@ -124,7 +124,7 @@ void naturalUv(int face, double x, double y, double z, double& u, double& v) {
 
 std::int16_t q(double v) { return static_cast<std::int16_t>(std::lround(v * kMeshScale)); }
 
-MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0) {  // sky and blockLight 0..255
+MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0, std::uint8_t mat = 0) {  // sky and blockLight 0..255
     MeshVertex m{};
     m.x = q(x);
     m.y = q(y);
@@ -138,6 +138,7 @@ MeshVertex makeVertex(double x, double y, double z, int layer, double u, double 
     m.shade = static_cast<std::uint8_t>(std::lround(std::clamp(shade, 0.0f, 1.0f) * 255.0f));
     m.sky = static_cast<std::uint8_t>(std::clamp(sky, 0, 255));
     m.block = static_cast<std::uint8_t>(std::clamp(blockLight, 0, 255));
+    m.unused1 = mat;
     return m;
 }
 
@@ -326,7 +327,8 @@ struct Mesher {
                         // Fast leaves: draw the same leaf texture solid (Opaque) instead of see-through (Cutout).
                         const RenderType rt = (!cutoutLeaves && s->leaves) ? RenderType::Opaque : s->type;
                         const std::uint64_t texture = (static_cast<std::uint64_t>(s->faceLayer[static_cast<std::size_t>(face)]) << 16) |
-                                                      (static_cast<std::uint64_t>(rgb) << 32) | (static_cast<std::uint64_t>(rt) << 56);
+                                                      (static_cast<std::uint64_t>(rgb) << 32) | (static_cast<std::uint64_t>(rt) << 56) |
+                                                      (static_cast<std::uint64_t>(s->leaves ? 1 : 0) << 58);
                         if (flat) {
                             mask[static_cast<std::size_t>(b * 16 + a)] = 1ULL | (static_cast<std::uint64_t>(c[0].ao) << 1) | (static_cast<std::uint64_t>(c[0].sky) << 4) |
                                                                          (static_cast<std::uint64_t>(c[0].block) << 10) | texture;
@@ -380,6 +382,7 @@ struct Mesher {
         const int layer = static_cast<int>((value >> 16) & 0xFFFF);
         const std::uint32_t rgb = static_cast<std::uint32_t>((value >> 32) & 0xFFFFFF);
         const auto type = static_cast<RenderType>((value >> 56) & 3);
+        const std::uint8_t mat = ((value >> 58) & 1) ? 2 : 0;
         int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
         lo[f.n] = hi[f.n] = f.normal > 0 ? slice + 1 : slice;
         lo[f.a] = a0;
@@ -399,7 +402,7 @@ struct Mesher {
             double u = 0, v = 0;
             naturalUv(face, x, y, z, u, v);
             const Corner& c = corners[i];
-            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4));
+            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4, mat));
         }
         tagQuad(mesh, type, face);
     }
@@ -596,7 +599,7 @@ struct Mesher {
                     u = (face == kEast) ? 16 - pz : (face == kWest) ? pz : (face == kNorth) ? 16 - px : px;
                     v = sel[1] ? 1.0 - heights[i] : 1.0;
                 }
-                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255));
+                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255, fluidState.isLava ? 0 : 1));
             }
             if (reversed) std::swap(out[first + 1], out[first + 3]);  // the same quad seen from the other side
             tagQuad(mesh, fluidState.type, kAnyFacing);  // (the tops are not flat: the corners have their own heights)

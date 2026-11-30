@@ -27,6 +27,7 @@ const base = (): LauncherState => ({
   game: { status: 'ready', phase: '', label: '', done: 0, total: 0, error: null, version: '26.3', data: true },
   settings: { keepOpen: true },
   mods: { dir: 'C:/Users/you/AppData/Local/Falcon/mods', gameVersion: '26.3', installed: {}, busy: {}, blocked: [] },
+  shaders: { dir: 'C:/Users/you/AppData/Local/Falcon/shaderpacks', gameVersion: '26.3', installed: {}, busy: {}, enabled: '' },
 });
 
 function stateFor(name: string): LauncherState {
@@ -97,6 +98,12 @@ const devMods = [
   { projectId: 'dev00003', slug: 'c', title: 'Sample Zoom', description: 'Hold a key to look far away, with a smooth field of view.', author: 'someone', downloads: 87_000, categories: ['fabric', 'quilt'], color: '#9b59e0' },
 ].map((m) => ({ ...m, icon: devIcon(m.title[7], m.color) }));
 
+const devShaders = [
+  { projectId: 'devshader001', slug: 'complementary', title: 'Complementary Shaders', description: 'A beautiful shader pack with realistic lighting and shadows.', author: 'someone', downloads: 125000, categories: ['shader', 'iris', 'optifine'], color: '#e0a33d' },
+  { projectId: 'devshader002', slug: 'bsl', title: 'BSL Shaders', description: 'High quality shader pack with customizable options.', author: 'somebody', downloads: 98000, categories: ['shader', 'iris', 'optifine'], color: '#3d8fe0' },
+  { projectId: 'devshader003', slug: 'seus_ptgi', title: 'SEUS PTGI', description: 'Path traced global illumination for Minecraft.', author: 'someone', downloads: 87000, categories: ['shader', 'iris', 'optifine'], color: '#9b59e0' },
+].map((s) => ({ ...s, icon: devIcon(s.slug[0], s.color) }));
+
 export function createDevHost(deliver: (message: unknown) => void): { send: (message: string) => void } {
   let state: LauncherState = base();
   return {
@@ -127,6 +134,37 @@ export function createDevHost(deliver: (message: unknown) => void): { send: (mes
           deliver({ event: 'state', state });
           deliver({ id: request.id, ok: true, result: { projectId } });
         }, 1200);
+        return;
+      }
+      if (request.method === 'searchShaders') {
+        const query = String(request.params?.query ?? '').toLowerCase();
+        const hits = devShaders.filter((s) => !query || `${s.title} ${s.description}`.toLowerCase().includes(query));
+        window.setTimeout(() => deliver({ id: request.id, ok: true, result: { hits, offset: 0, limit: 20, total: hits.length, query } }), 500);
+        return;
+      }
+      if (request.method === 'installShader') {
+        const projectId = String(request.params?.projectId ?? '');
+        state = { ...state, shaders: { ...state.shaders, busy: { [projectId]: 'Downloading…' } } };
+        deliver({ event: 'state', state });
+        window.setTimeout(() => {
+          state = { ...state, shaders: { ...state.shaders, busy: {}, installed: { ...state.shaders.installed, [projectId]: { id: projectId, name: String(request.params?.title ?? ''), description: '', author: 'Mock Author', version: '1.0.0', icon: '', iris: true, native: false } } } };
+          deliver({ event: 'state', state });
+          deliver({ id: request.id, ok: true, result: { projectId } });
+        }, 1200);
+        return;
+      }
+      if (request.method === 'enableShader') {
+        const packId = String(request.params?.id ?? '');
+        state = { ...state, shaders: { ...state.shaders, enabled: packId } };
+        deliver({ event: 'state', state });
+        deliver({ id: request.id, ok: true, result: {} });
+        return;
+      }
+      if (request.method === 'removeShader') {
+        const packId = String(request.params?.id ?? '');
+        state = { ...state, shaders: { ...state.shaders, installed: Object.fromEntries(Object.entries(state.shaders.installed).filter(([k]) => k !== packId)) } };
+        deliver({ event: 'state', state });
+        deliver({ id: request.id, ok: true, result: {} });
         return;
       }
       deliver({ id: request.id, ok: true, result: {} });

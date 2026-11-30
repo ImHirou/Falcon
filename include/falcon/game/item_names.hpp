@@ -12,6 +12,10 @@ namespace falcon {
 // ItemStack.getHoverName: the anvil name if there is one, else the name of the item ("Diamond Pickaxe") in the player's language.
 [[nodiscard]] std::string itemDisplayName(const ItemStack& stack, const Language& language);
 
+// The same name as styled text: a custom name with the colours it came with (in italics, as the game shows it), else the
+// item's own name in `defaultRgb` (its rarity colour).
+[[nodiscard]] StyledText itemNameStyled(const ItemStack& stack, const Language& language, std::uint32_t defaultRgb);
+
 // ItemStack.getTooltipLines for the lines Falcon knows: the name in the colour of its rarity; for tools and armor the
 // "When in Main Hand:" attribute lines; with `advanced` (F3 + H) the item id and the durability. `extra` lines (the blue creative
 // tab names) go right after the name, like the game inserts them.

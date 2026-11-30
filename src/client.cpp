@@ -11,7 +11,10 @@
 #include "falcon/gfx/gl.hpp"
 #include "falcon/gfx/gui_renderer.hpp"
 #include "falcon/gfx/panorama_renderer.hpp"
+#include "falcon/gfx/shader_pipeline.hpp"
+#include "falcon/shaderpacks/iris_programs.hpp"
 #include "falcon/gfx/texture_manager.hpp"
+#include "falcon/shaderpacks/shader_packs.hpp"
 #include "falcon/platform/dialog.hpp"
 #include "falcon/platform/dirs.hpp"
 #include "falcon/platform/memory.hpp"
@@ -56,6 +59,8 @@
 #include <future>
 #include <typeinfo>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -454,6 +459,48 @@ int Client::run() {
     }
     PackRepository packs = PackRepository::load(language, search.location->root, gameDir, std::move(extraPackFolders));
     falcon::log::line("resource packs: %zu available\n", packs.packs().size());
+    // The shader packs the Shaders page installs and turns on (their own folder, as with Iris).
+    ShaderPacks shaderPacks(gameDir / "shaderpacks");
+    falcon::log::line("shader packs: %zu available\n", shaderPacks.packs().size());
+    // The world's picture through the chosen pack: compiled once, then one pass per frame.
+    ShaderPipeline shaderPipeline;
+    const auto applyShaderPack = [&] {
+        const std::string& id = gameOptions.shaderPack;
+        if (id.empty()) {
+            shaderPipeline.clear();
+            return;
+        }
+        // The Vulkan renderer takes only its own ahead-of-time shaders (see src/vulkan/shader_registry.hpp):
+        // a pack's GLSL cannot be compiled for it, so none is applied there (the Shaders page says so).
+        if (window.graphicsApi() != GraphicsApi::OpenGL) {
+            shaderPipeline.clear();
+            falcon::log::line("shaders: '%s' needs the OpenGL renderer; the Vulkan one cannot run it\n", id.c_str());
+            return;
+        }
+        const ShaderPackInfo* pack = shaderPacks.find(id);
+        if (pack == nullptr) {
+            shaderPipeline.clear();
+            falcon::log::line("shaders: no pack called '%s'\n", id.c_str());
+            return;
+        }
+        // An Iris/OptiFine pack: its own programs, preprocessed and compiled, over its colortex buffers.
+        if (pack->iris) {
+            std::string error;
+            if (shaderPipeline.setIrisPrograms(readIrisPrograms(shaderPacks, *pack), pack->name, error)) {
+                shaderPipeline.setIrisTextures(readIrisTextures(shaderPacks, *pack));
+                if (!error.empty()) falcon::log::line("shaders: '%s': %s\n", pack->name.c_str(), error.c_str());
+                return;
+            }
+            falcon::log::line("shaders: '%s': %s\n", pack->name.c_str(), error.c_str());
+        }
+        // Fall back to Falcon native
+        if (!pack->native) {
+            shaderPipeline.clear();
+            falcon::log::line("shaders: no usable pack called '%s'\n", id.c_str());
+            return;
+        }
+        shaderPipeline.setShader(shaderPacks.shaderSource(*pack), pack->name);
+    };
     memStage("resource pack list");
 
     // Applies a new pack selection in the background; update() below swaps it in between frames.
@@ -463,9 +510,14 @@ int Client::run() {
     int framebufferNowW = options_.width;  // the window's current size, for the GUI Scale button's range
     int framebufferNowH = options_.height;
     ScreenServices services{language, font, panorama, gameOptions, sounds, music, packs, {}, gameDir, {}, {},
-                            loadLanguageList(resources), nullptr, {}, {}, "Player", {}, {}, {}, {}, {}};
+                            loadLanguageList(resources), nullptr, {}, {}, "Player", {}, {}, {}, {}, {}, nullptr, {}, {}, {}, {}};
     services.modsDir = modsDir;
     services.mods = modHost;
+    services.shaders = &shaderPacks;
+    services.graphicsApi = window.graphicsApi();
+    services.shadersChanged = applyShaderPack;
+    services.shaderError = [&shaderPipeline] { return shaderPipeline.error(); };
+    services.shaderActive = [&shaderPipeline] { return shaderPipeline.active(); };
     if (modHost && !modHost->mods().empty()) {
         jvm::HostState hostState;  // (what the mods may ask the client before a world is open: the language and the font)
         hostState.textWidth = [&font](const std::string& text) { return font.width(text); };
@@ -491,6 +543,8 @@ int Client::run() {
     navigator.setUi(gameUi);
     services.packsChanged = [&] { reloader.request(gameOptions.resourcePacks, gameOptions.language); };
     if (!gameOptions.resourcePacks.empty()) reloader.request(gameOptions.resourcePacks, gameOptions.language);  // the saved selection
+    applyShaderPack();  // the saved shader pack (compiled now, before the first world)
+
     // The world being played (null in the menus). Declared before the screens: they hold a pointer to it, so they
     // must be destroyed first. The renderer inside owns GL objects, so it also has to go before the window.
     std::unique_ptr<GameSession> session;
@@ -624,6 +678,13 @@ int Client::run() {
         guiMouse(x, y);
         screens.back()->mouseScrolled(x, y, yOffset);
     };
+    // A file dropped on the window (a shader pack from the file manager, say) goes to the top screen.
+    window.onFilesDropped = [&](const std::vector<std::string>& paths) {
+        std::vector<std::filesystem::path> dropped;
+        dropped.reserve(paths.size());
+        for (const std::string& path : paths) dropped.push_back(pathFromUtf8(path));
+        if (!screens.empty()) screens.back()->filesDropped(dropped);
+    };
 
     // ---- main loop ------------------------------------------------------------------------
     std::vector<ScriptedClick> scriptedClicks = options_.clicks;
@@ -669,11 +730,13 @@ int Client::run() {
         const auto deltaTicks = std::clamp(static_cast<float>(frameMillis / 50.0), 0.0f, 4.0f);
         last = now;
         // A frame that took more than a quarter of a second while a world is open (not one that waited for the window to come back): the log says what the game was doing.
-        if (session != nullptr && session->ready() && frameMillis > 250.0 && frameMillis < 5000.0 && !window.background()) {
+        if (session != nullptr && session->ready() && frameMillis > 250.0 && frameMillis < 5000.0 &&
+            (!window.background() || std::getenv("FALCON_LOG_HITCHES") != nullptr)) {  // (a hidden capture window never shows a hitch otherwise, and tests need to see one)
             static double lastHitch = -1.0e9;
             if (millis - lastHitch > 2000.0) {
                 lastHitch = millis;
-                falcon::log::warn("perf", "a frame took %.0f ms (%s)", frameMillis, session->describe().c_str());
+                falcon::log::warn("perf", "a frame took %.0f ms: the world was stepped by %.1f ticks of the %.1f it covered (%s)", frameMillis, static_cast<double>(deltaTicks),
+                                   frameMillis / 50.0, session->describe().c_str());
             }
         }
 
@@ -927,7 +990,10 @@ int Client::run() {
         };
         if (session != nullptr) {
             // The inventory leaves the world running behind it (singleplayer does not pause for it): only the player cannot steer.
-            const bool keepTicking = !activeSteering && screens.back()->keepsWorldTicking();
+            // A server's world never pauses: in the game Minecraft.isPaused() is false when there is no singleplayer server, so the
+            // pause menu, the options and every other screen leave the level running (the player can still be hit, the server still
+            // expects a tick). Only singleplayer stops for the screens that do not ask to keep going.
+            const bool keepTicking = !activeSteering && (screens.back()->keepsWorldTicking() || session->isRemote());
             session->update(static_cast<double>(deltaTicks) * 0.05, activeSteering, fbW, fbH, keepTicking);
             if (session->consumeDeathRequest()) navigator.push(std::make_unique<DeathScreen>(navigator, services));  // "You Died!"
             if (session->consumeContainerOpen() && session->remoteMenu() != nullptr) {  // a chest, a furnace ... that the server opened
@@ -978,9 +1044,22 @@ int Client::run() {
             }
             pendingEdits.clear();
         }
+        // A shader pack draws the world into an off-screen picture (colour and depth) and puts that
+        // picture on the window through its one full-screen pass; the HUD, the menus and every other
+        // screen are drawn afterwards and are not touched by it (as with Iris).
+        const bool shaderFrame = session != nullptr && shaderPipeline.active();
+        if (shaderFrame) {
+            // What the pack's uniforms are given: the camera it is drawn with, and the time of the world.
+            if (session != nullptr) session->setIrisPipeline(shaderPipeline.active() && shaderPipeline.isIris() ? shaderPipeline.iris() : nullptr);
+            if (shaderPipeline.isIris()) {
+                shaderPipeline.setIrisFrame(session->irisFrame(fbW, fbH, static_cast<float>(millis / 1000.0), static_cast<int>(millis / 16.0)));
+            }
+            shaderPipeline.beginScene(fbW, fbH);
+        }
         gl::ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
         if (session != nullptr) session->renderWorld(fbW, fbH);
+        if (shaderFrame) shaderPipeline.finishScene(fbW, fbH, static_cast<float>(millis / 1000.0));
         markPhase(kFrameDraw);
         guiRenderer.begin(fbW, fbH, guiScale);
         graphics.beginFrame(guiWidth, guiHeight, fbW, fbH);
@@ -1055,6 +1134,15 @@ int Client::run() {
         if (session != nullptr) {  // what this frame cost the CPU (before the swap, which may wait for vsync)
             session->noteCpuMillis(std::chrono::duration<double, std::milli>(Clock::now() - now).count());
         }
+#if defined(__linux__)
+        // A Wayland surface that was never shown has no buffer of its own to present into, and a compositor will not configure it until it
+        // is mapped: waiting for the first swap to show the window (as Windows does, so no blank frame flashes) can leave the process
+        // running with no window at all. Map it just before the first frame is presented instead.
+        if (!windowShown) {
+            windowShown = true;
+            window.show();
+        }
+#endif
         window.swapBuffers();
         markPhase(kFramePresent);
         if (session != nullptr) {

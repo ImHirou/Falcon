@@ -85,11 +85,22 @@ private:
     void answerLater(const nlohmann::json& id, bool ok, const nlohmann::json& resultOrError);
     void searchModsTask(const nlohmann::json& id, int generation, std::string text, std::string loader, int offset);
     void installModTask(const nlohmann::json& id, std::string projectId, std::string title, std::string loader);
+    // Shader packs
+    void searchShadersTask(const nlohmann::json& id, std::string text);
+    void installShaderTask(const nlohmann::json& id, std::string projectId, std::string title);
+    void removeShaderTask(const nlohmann::json& id, std::string packId);
+    [[nodiscard]] nlohmann::json mockShaderSearch(const std::string& text) const;
     [[nodiscard]] nlohmann::json loadInstalledMods() const;
+    [[nodiscard]] nlohmann::json loadInstalledShaders() const;
     // The files in the mods folder that are optimization mods (put there by hand, or by an older launcher): [{file, name, reason}]. Falcon does not support them; the page says so.
     [[nodiscard]] nlohmann::json scanBlockedMods() const;
     [[nodiscard]] std::filesystem::path modsDir() const;
     [[nodiscard]] std::filesystem::path modsIndexFile() const;
+    // The folder the client plays from (options and shader packs live there): the same one the client picks when
+    // the launcher starts it, ~/.minecraft, or Falcon's own data folder when there is no home.
+    [[nodiscard]] std::filesystem::path clientGameDir() const;
+    [[nodiscard]] std::filesystem::path shaderpacksDir() const;
+    [[nodiscard]] std::filesystem::path shaderpacksIndexFile() const;
     bool modsSleep(int milliseconds);
 
     bool sleepUnlessCancelled(int milliseconds);

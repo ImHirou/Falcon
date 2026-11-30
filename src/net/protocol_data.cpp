@@ -477,8 +477,12 @@ bool readComponentKind(Reader& r, ComponentKind kind, const ComponentIds& ids, I
         case ComponentKind::Bool: r.boolean(); return r.ok;
         case ComponentKind::Component: (void)readComponent(r); return r.ok;
         case ComponentKind::CustomName: {
-            const std::string name = plainText(readComponent(r));
-            if (stack != nullptr) stack->customName = name;
+            // The whole component, colours and all: a server's custom name is most of what a player reads of an item, and
+            // its style is part of it. It is italic unless it says of itself that it is not (ItemStack.getHoverName).
+            StyledText name = readComponent(r);
+            std::vector<TextSpan> owned = name;
+            for (TextSpan& span : owned) span.italic = true;
+            if (stack != nullptr && r.ok) stack->customName = std::move(owned);
             return r.ok;
         }
         case ComponentKind::ItemName: (void)readComponent(r); return r.ok;

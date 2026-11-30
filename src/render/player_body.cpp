@@ -196,7 +196,7 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
             const ArmPose armPose = left ? pose.leftArmPose : pose.rightArmPose;
             switch (armPose) {
                 case ArmPose::Empty: arm->rotation[1] = 0.0f; break;
-                case ArmPose::Item:
+                case ArmPose::Item:  // HumanoidModel.poseRightArm: ITEM leans the arm a little forward (a tenth of pi), the sword standing up in a hand that hangs by the side
                     arm->rotation[0] = arm->rotation[0] * 0.5f - 0.31415927f;
                     arm->rotation[1] = 0.0f;
                     break;

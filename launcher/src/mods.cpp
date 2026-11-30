@@ -241,6 +241,52 @@ Result<ModSearchPage> Modrinth::search(const ModQuery& query) {
     return parseSearch(r.body);
 }
 
+Result<ShaderSearchPage> Modrinth::searchShaders(const ShaderQuery& query) {
+    const HttpResponse r = http_.get(searchShadersUrl(query), {{"Accept", "application/json"}});
+    if (!r.ok()) return httpFailure<ShaderSearchPage>(r, "the shader search");
+    return parseShaderSearch(r.body);
+}
+
+std::string Modrinth::searchShadersUrl(const ShaderQuery& q) const {
+    json facets = json::array({json::array({"project_type:shader"})});
+    if (isGameVersion(q.gameVersion)) facets.push_back(json::array({"versions:" + q.gameVersion}));
+    const int limit = std::clamp(q.limit, 1, 50);
+    const int offset = std::max(q.offset, 0);
+    return apiBase_ + "/v2/search?" + formEncode({{"query", q.text.substr(0, 100)},
+                                                   {"facets", facets.dump()},
+                                                   {"limit", std::to_string(limit)},
+                                                   {"offset", std::to_string(offset)},
+                                                   {"index", q.text.empty() ? "downloads" : "relevance"}});
+}
+
+Result<ShaderSearchPage> Modrinth::parseShaderSearch(const std::string& text) {
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object() || !j.contains("hits") || !j["hits"].is_array()) return Result<ShaderSearchPage>::fail("bad_reply", "Modrinth's answer was not a list of shaders.");
+    ShaderSearchPage page;
+    for (const json& hit : j["hits"]) {
+        ShaderListing h;
+        h.projectId = stringOf(hit, "project_id");
+        h.title = stringOf(hit, "title");
+        if (!isProjectId(h.projectId) || h.title.empty()) continue;
+        h.slug = stringOf(hit, "slug");
+        h.description = stringOf(hit, "description");
+        h.author = stringOf(hit, "author");
+        h.iconUrl = stringOf(hit, "icon_url");
+        if (hit.contains("downloads") && hit["downloads"].is_number_integer()) h.downloads = hit["downloads"].get<std::int64_t>();
+        const char* categoryKey = hit.contains("display_categories") && hit["display_categories"].is_array() ? "display_categories" : "categories";
+        if (hit.contains(categoryKey) && hit[categoryKey].is_array()) {
+            for (const json& c : hit[categoryKey]) {
+                if (c.is_string() && h.categories.size() < 8) h.categories.push_back(c.get<std::string>());
+            }
+        }
+        page.hits.push_back(std::move(h));
+    }
+    page.offset = j.value("offset", 0);
+    page.limit = j.value("limit", static_cast<int>(page.hits.size()));
+    page.total = j.value("total_hits", static_cast<int>(page.hits.size()));
+    return Result<ShaderSearchPage>::success(std::move(page));
+}
+
 std::vector<std::string> Modrinth::icons(const std::vector<std::string>& urls) {
     std::vector<std::string> out(urls.size());
     std::atomic<std::size_t> next{0};

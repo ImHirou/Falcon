@@ -151,3 +151,10 @@ export const Info = ({ size, ...p }: IconProps) => (
     <path d="M12 11v5M12 8h.01" />
   </svg>
 );
+
+export const Sparkles = ({ size, ...p }: IconProps) => (
+  <svg {...base(size)} {...p}>
+    <path d="M9.94 15.5A2 2 0 008.5 14.06l-6.14-1.58a.5.5 0 010-.96L8.5 9.94A2 2 0 009.94 8.5l1.58-6.14a.5.5 0 01.96 0l1.58 6.14A2 2 0 0015.5 9.94l6.14 1.58a.5.5 0 010 .96L15.5 14.06a2 2 0 00-1.44 1.44l-1.58 6.14a.5.5 0 01-.96 0z" />
+    <path d="M20 3v4M22 5h-4M4 17v2M5 18H3" />
+  </svg>
+);

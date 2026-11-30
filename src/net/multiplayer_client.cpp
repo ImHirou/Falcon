@@ -179,7 +179,21 @@ bool MultiplayerClient::start(const std::string& host, int port, const std::stri
     login.uuid(selfId_);
     connection_.send(0, login.data);
     phase_ = Phase::Login;
+    encryptionStarted_ = false;
+    loginFinished_ = false;
     return true;
+}
+
+const char* MultiplayerClient::connectStatusKey() const {
+    switch (phase_) {
+        case Phase::Play: return "";
+        case Phase::Configuration: return "connect.joining";
+        case Phase::Closed: return "connect.connecting";
+        case Phase::Connecting: return "connect.connecting";
+        case Phase::Login: break;
+    }
+    if (loginFinished_) return "connect.joining";
+    return encryptionStarted_ ? "connect.encrypting" : "connect.connecting";
 }
 
 void MultiplayerClient::fail(const std::string& why, RemoteHandler* h) {
@@ -244,6 +258,7 @@ void MultiplayerClient::pump(RemoteHandler& h) {
 // is made up here, Mojang's session server is told that this account joins the server with this secret (which is what the server later asks it), and only then is the
 // answer sent, with the secret and the challenge locked with the server's key; everything after it is encrypted. The talk to Mojang is on another thread.
 void MultiplayerClient::startEncryption(Reader& r, RemoteHandler& h) {
+    encryptionStarted_ = true;  // (ConnectScreen: "Encrypting..." from the server's hello on)
     const std::string serverId = r.string();
     const auto bytesOf = [&r]() {
         const int n = r.varint();
@@ -335,6 +350,7 @@ void MultiplayerClient::handleLogin(const Packet& p, RemoteHandler& h) {
         case 2: {  // login_finished: the profile (id, name, properties); then the configuration begins
             selfId_ = r.uuid();
             username_ = r.string();
+            loginFinished_ = true;  // (ConnectScreen: "Joining world...")
             connection_.send(3, {});  // login_acknowledged
             phase_ = Phase::Configuration;
             sendClientInformation(0);
@@ -344,7 +360,17 @@ void MultiplayerClient::handleLogin(const Packet& p, RemoteHandler& h) {
             connection_.send(2, brand.data);
             break;
         }
-        default: break;  // 3 (compression) is dealt with by the reader; cookies and plugin queries are not answered
+        case 4: {  // custom_query (a login plugin request): answer "not understood", as the game does, so that a proxy or a
+            // plugin waiting on it is not left hanging (cookies are not answered)
+            const int query = r.varint();
+            if (!r.ok) break;
+            Writer w;
+            w.varint(query);
+            w.u8(0);  // no answer payload
+            connection_.send(2, w.data);
+            break;
+        }
+        default: break;  // 3 (compression) is dealt with by the reader
     }
 }
 
@@ -471,6 +497,24 @@ StyledText MultiplayerClient::decoratedName(const Uuid& id) const {
         }
         out.push_back(std::move(span));
     }
+    out.insert(out.end(), team->suffix.begin(), team->suffix.end());
+    return out;
+}
+
+StyledText MultiplayerClient::decoratedName(const std::string& name) const {
+    const TeamInfo* team = teamOfPlayer(name);
+    StyledText out;
+    if (team == nullptr) {
+        out.push_back(TextSpan{name});
+        return out;
+    }
+    out = team->prefix;
+    TextSpan span{name};
+    if (team->color >= 0 && team->color < 16) {
+        span.rgb = formattingColor(team->color);
+        span.hasColor = true;
+    }
+    out.push_back(std::move(span));
     out.insert(out.end(), team->suffix.begin(), team->suffix.end());
     return out;
 }
@@ -676,6 +720,8 @@ void MultiplayerClient::tickPlayers() {
 }
 
 void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
+    static const bool logPackets = std::getenv("FALCON_PACKET_LOG") != nullptr;  // (a test aid: which packets a server sends, and how big)
+    if (logPackets) falcon::log::line("packet %d, %zu bytes\n", p.id, p.body.size());
     Reader r(p.body);
     switch (p.id) {
         case 50: {  // login: our entity and the world we are in. A login after the first (a proxy that moves the player to another server) is a new world.
@@ -947,6 +993,27 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
                 const int index = r.u8();
                 if (index == 0xFF || !r.ok) break;
                 const int serializer = r.varint();
+                if (who != nullptr && who->textDisplay) {  // Display and TextDisplay: the transform, the text and how it is drawn
+                    if (serializer == 5 && index == 23) {
+                        who->displayText = readComponent(r);
+                        continue;
+                    }
+                    if (serializer == 1 && (index == 24 || index == 25)) {
+                        const int value = r.varint();
+                        if (r.ok) (index == 24 ? who->displayLineWidth : who->displayBackground) = value;
+                        continue;
+                    }
+                    if (serializer == 0 && (index == 26 || index == 27)) {
+                        const int value = r.u8();
+                        if (r.ok) (index == 26 ? who->displayOpacity : who->displayFlags) = value;
+                        continue;
+                    }
+                    if (serializer == 39 && (index == 11 || index == 12)) {
+                        const float x = r.f32(), y = r.f32(), z = r.f32();
+                        if (r.ok) (index == 11 ? who->dispTranslation : who->dispScale) = {x, y, z};
+                        continue;
+                    }
+                }
                 if (serializer == 0) {  // a byte
                     const int value = r.u8();
                     if (!r.ok) break;
@@ -1111,6 +1178,57 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             tabFooter_ = readComponent(r);
             break;
         }
+        // The scoreboard (ClientboundSetObjectivePacket and the rest of net.minecraft.world.scores): what a server's sidebar, its hearts and numbers
+        // and its per-player scores are made of. Everything after the part that is shown (the criteria, the render type, a number format) is left unread.
+        case 108: {  // set_objective: the name, then the method (0 add, 2 change, 1 remove)
+            const std::string name = r.string();
+            const int method = r.u8();
+            if (method == 1) {
+                objectives_.erase(name);
+                if (sidebar_ == name) sidebar_.clear();
+                break;
+            }
+            ObjectiveInfo& objective = objectives_[name];
+            objective.display = readComponent(r);
+            break;
+        }
+        case 112: {  // set_score: the owner, the objective, the value
+            const std::string owner = r.string();
+            const std::string objective = r.string();
+            const long value = r.varint();
+            if (!r.ok) break;
+            ScoreEntry& score = objectives_[objective].scores[owner];
+            score.owner = owner;
+            score.value = value;
+            break;
+        }
+        case 80: {  // reset_score: the owner, then one objective or (no objective) all of them
+            const std::string owner = r.string();
+            const bool one = r.boolean();
+            const std::string objective = one ? r.string() : std::string();
+            for (auto& [name, info] : objectives_) {
+                if (!one || name == objective) info.scores.erase(owner);
+            }
+            break;
+        }
+        case 100: {  // set_display_objective: the slot (1 is the sidebar), then the objective in it
+            const int slot = r.varint();
+            const std::string name = r.string();
+            if (slot == 1) sidebar_ = name;  // (the list, below-name and above-name slots are not drawn)
+            break;
+        }
+        case 116: if (h.title) h.title(readComponent(r), false); break;  // set_title_text
+        case 114: if (h.title) h.title(readComponent(r), true); break;   // set_subtitle_text
+        case 117: {  // set_titles_animation: the fade in, the stay and the fade out, in ticks
+            const int fadeIn = r.i32(), stay = r.i32(), fadeOut = r.i32();
+            if (r.ok && h.titleTimes) h.titleTimes(fadeIn, stay, fadeOut);
+            break;
+        }
+        case 14: {  // clear_titles: reset says whether they go at once or fade out
+            const bool reset = r.boolean();
+            if (r.ok && h.clearTitles) h.clearTitles(reset);
+            break;
+        }
         case 111: {  // set_player_team
             memberIndexDirty_ = true;
             const std::string name = r.string();
@@ -1169,6 +1287,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             pl.spitch = pl.pitch;
             pl.sheadYaw = pl.headYaw;
             pl.bodyYaw = pl.bodyYawO = pl.headYaw;  // (handleAddEntity: the body starts facing the way the head does)
+            if (const auto kind = mobTypes_.find(type); kind != mobTypes_.end()) pl.textDisplay = kind->second == "text_display";
             if (r.ok && type == playerType_ && id != selfEntity_) players_[id] = pl;
             else if (r.ok && mobTypes_.count(type) != 0) players_[id] = pl;  // a mob that can be drawn: followed the same way
             if (r.ok && type == itemType_) {
@@ -1231,6 +1350,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
                 it->second.vy = vy;
                 it->second.vz = vz;
             }
+            if (id == selfEntity_ && r.ok && h.velocity) h.velocity(vx, vy, vz);  // (the player's own body: the server moved it)
             break;
         }
         case 127: {  // take_item_entity: an item was picked up (by anyone): it is gone

@@ -105,6 +105,8 @@ enum class ChunkLoadState : std::uint8_t {
 // time budget, so loading never causes a hitch) and draws. Drawing is cheap by construction: merged quads, 20
 // bytes a vertex, one draw call per visible section, sections outside the view or beyond the render distance
 // skipped, opaque sections drawn front to back so hidden pixels are rejected early.
+class IrisPipeline;
+
 class WorldRenderer {
 public:
     // `overworld`: the game-exact generator (null: the simple built-in terrain, which Superflat always uses).
@@ -148,7 +150,7 @@ public:
     // The clouds (the Clouds option): off, a flat layer (fast) or that layer with a second one under it (fancy), out to `distanceChunks` chunks. Call every frame with the options.
     // The bits a broken block throws (Video Settings' Particles: 0 for none, 4 for Decreased, 8 for All), out of the block's own picture at (x, y, z). They fly, fall and are
     // gone in about a second, drawn with the world's fog and light like the world.
-    void spawnBlockBits(int x, int y, int z, const std::string& blockName, int count);
+    void spawnBlockBits(int x, int y, int z, Block block, int count);
     // Mipmap Levels (0: the block pictures are drawn at their own size, the sharpest and the cheapest; 1 to 4: the smaller copies of themselves the game makes, which far away
     // blocks are drawn from). Call with the option; it costs nothing when the level has not changed.
     void setBlockTextureMipmaps(int levels);
@@ -201,6 +203,11 @@ public:
     void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices);
     // The view and projection of the last frame drawn (the world is drawn relative to the camera): for drawing other things in it.
     [[nodiscard]] const Matrix4f& viewProjection() const { return lastViewProj_; }
+    // The far plane the last frame was drawn with (a shader pack's depth reconstruction needs it).
+    [[nodiscard]] float farPlane() const { return lastFarPlane_; }
+    // A shader pack whose gbuffers and shadow programs draw the chunks instead of the game's own
+    // world shader (nullptr: the game's).
+    void setIris(IrisPipeline* pipeline) { iris_ = pipeline; }
     // The sky and block light (0..15) of a block (full sky where no light is known yet).
     void lightAt(int x, int y, int z, int& sky, int& block) const;
     // The same with the light the player carries (a held torch) counted in: what lights things drawn near the player that are not part of a mesh (dropped items).
@@ -577,6 +584,8 @@ private:
     gl::GLint uLightmap_ = -1;
     float lightmapBrightness_ = -1.0f;
     Matrix4f lastViewProj_ = Matrix4f::identity();
+    float lastFarPlane_ = 512.0f;
+    IrisPipeline* iris_ = nullptr;
     void updateLightmap();
 
     // Last so the workers stop (and are joined) before anything above them is destroyed.

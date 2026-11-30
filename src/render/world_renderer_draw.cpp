@@ -1,4 +1,5 @@
 #include "falcon/render/world_renderer.hpp"
+#include "falcon/gfx/iris_pipeline.hpp"
 #include "falcon/jvm/vm.hpp"
 #include "falcon/util/log.hpp"
 #include "world_renderer_internal.hpp"
@@ -65,13 +66,14 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     const Matrix4f view = cameraView(camera);
     const Matrix4f viewProj = perspective(camera.fov, aspect, 0.05f, farPlane) * view;
     lastViewProj_ = viewProj;
+    lastFarPlane_ = farPlane;
 
     // The sky: a gradient from the horizon haze to the blue overhead, drawn behind everything. With the sky off (the Sky page, and the Highest FPS Test) nothing above the
     // horizon is drawn at all: the world is drawn over the clear colour.
     gl::Disable(gl::DEPTH_TEST);
     gl::Disable(gl::CULL_FACE);
     gl::Disable(gl::BLEND);
-    if (skyVisible_) {
+    if (skyVisible_ && !(iris_ != nullptr && iris_->active() && iris_->drawSky(framebufferWidth, framebufferHeight))) {
     sky_.use();
     const float tanHalf = std::tan(camera.fov * 0.5f * 0.017453292f);
     gl::Uniform3f(skyRight_, view.m[0], view.m[4], view.m[8]);
@@ -101,18 +103,25 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     gl::DrawArrays(gl::TRIANGLES, 0, 3);
     }
 
-    // The clouds: the game's own cloud picture laid over the world 192 blocks up, out to the cloud distance, crumbling into the fog at its edge. "Fancy" adds the layer the
-    // game draws under the top of its clouds, so they have a thickness; "Fast" is the one layer. They are drawn over the sky and under the terrain and the LODs, which are
-    // drawn over them wherever they are nearer, so a mountain cuts them off.
+    // The clouds: the game's own cloud picture (CloudRenderer), 256 cells of 12 blocks, wrapped every 3072, laid 192 blocks up and drifting 0.6 blocks a second.
+    // "Fancy" adds the layer the game draws under the top of its clouds, so they have a thickness; "Fast" is the one layer. They are drawn over the sky and
+    // under the terrain and the LODs, which are drawn over them wherever they are nearer, so a mountain cuts them off.
+    //
+    // The game's cloud pipeline takes the level's own fog, and that is what keeps them from ending at a line: fogging them out to their own 128-chunk distance
+    // left them at full brightness long after the projection's far plane had cut the plane off at the edge of the render distance, a straight line across the sky.
     if (cloudsOn_ && cloudTexture_.id() != 0) {
-        const float reach = std::max(256.0f, static_cast<float>(cloudDistance_) * 16.0f);
-        const float y = 192.0f;  // (the game's cloud level)
+        const float worldFogEnd = static_cast<float>(drawRadius(renderDistance)) * 16.0f;
+        const float fogStart = underwater_ ? waterFogStart_ : std::min(envFogStart_, worldFogEnd * 0.6f);
+        const float fogEnd = underwater_ ? waterFogEnd_ : std::min(envFogEnd_, worldFogEnd);
+        const std::array<float, 2> cloudFog = {fogStart, fogEnd};
+        // CloudRenderer.prepare: cells out to the Cloud Distance option, but never past the fog, where nothing can be seen anyway.
+        const float reach = std::max(64.0f, std::min(static_cast<float>(cloudDistance_) * 16.0f, fogEnd + 16.0f));
+        const float y = 192.0f;  // (cloudHeight: the game's cloud level)
         const float period = 3072.0f;
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const float shift = std::fmod(static_cast<float>(seconds) * 0.6f, period);  // (the clouds drift, a little slower than the game's walk)
+        const float shift = std::fmod(static_cast<float>(seconds) * 0.6f, period);  // (0.6 blocks a second, the game's drift)
         const auto fog = underwater_ ? std::array<float, 3>{waterFogColor_[0], waterFogColor_[1], waterFogColor_[2]}
                                      : std::array<float, 3>{skyState_.horizon[0], skyState_.horizon[1], skyState_.horizon[2]};
-        const std::array<float, 2> cloudFog = {reach * 0.55f, reach};
         sprites_.begin(viewProj, fog, cloudFog, cloudTexture_, nullptr, lightmapTex_);
         const float x0 = camera.x - reach, x1 = camera.x + reach, z0 = camera.z - reach, z1 = camera.z + reach;
         for (float x = std::floor((x0 - shift) / period) * period + shift; x < x1; x += period) {
@@ -267,7 +276,62 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     // While the Chunk Fade is on, the sections that are mid-fade are left out of the multi-draw batch and drawn one by one afterwards (see below): everything else keeps the
     // fast path.
     const bool fadingSomewhere = chunkFadeSeconds_ > 0.0f && std::any_of(visible_.begin(), visible_.end(), [](const VisibleSection& v) { return v.section->fade < 1.0f; });
-    if (useMultiDraw_) {
+    // A shader pack's own programs over the chunks: its shadow map first, then the gbuffers the pack
+    // shades from. The game's world shader is left out (the pack replaces it), and one section is
+    // drawn at a time because the pack is told where it is.
+    if (iris_ != nullptr && iris_->geometryActive()) {
+        gl::BindVertexArray(arenaVao_);
+        const auto drawSection = [&](const VisibleSection& v, bool translucent) {
+            iris_->setChunkOffset(v.ox, v.oy, v.oz);
+            if (translucent) {
+                if (v.section->translucentVertices == 0) return;
+                gl::DrawElementsBaseVertex(gl::TRIANGLES, v.section->translucentVertices / 4 * 6, gl::UNSIGNED_INT, nullptr,
+                                           static_cast<gl::GLint>(v.section->arenaBase) + v.section->opaqueVertices + v.section->cutoutVertices);
+                return;
+            }
+            const int vertices = v.section->opaqueVertices + v.section->cutoutVertices;
+            if (vertices == 0) return;
+            gl::DrawElementsBaseVertex(gl::TRIANGLES, static_cast<gl::GLsizei>(vertices / 4 * 6), gl::UNSIGNED_INT, nullptr,
+                                       static_cast<gl::GLint>(v.section->arenaBase));
+        };
+
+        // The shadow map: every visible section, both faces of a wall casting into it.
+        iris_->beginShadow();
+        iris_->useShadow(false);
+        for (const VisibleSection& v : visible_) {
+            if (v.section->opaqueVertices + v.section->cutoutVertices > 0) drawSection(v, false);
+        }
+        iris_->copyShadowOpaqueDepth();
+        if (iris_->useShadow(true)) {
+            for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
+        }
+        iris_->endShadow();
+
+        // The picture: colortex0 and the scene depth, through gbuffers_terrain and gbuffers_water.
+        iris_->beginGeometry(framebufferWidth, framebufferHeight, models_, lightmapTex_);
+        gl::BindVertexArray(arenaVao_);
+        iris_->useTerrain(false);
+        gl::Enable(gl::DEPTH_TEST);
+        gl::DepthFunc(gl::LEQUAL);
+        gl::DepthMask(gl::TRUE_);
+        gl::Disable(gl::BLEND);
+        gl::Enable(gl::CULL_FACE);
+        gl::CullFace(gl::BACK);
+        for (const VisibleSection& v : visible_) drawSection(v, false);
+        iris_->runDeferred();
+        gl::Enable(gl::BLEND);
+        gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        if (iris_->useTerrain(true)) {
+            gl::Enable(gl::CULL_FACE);  // (the underside of the sea surface is already a reversed quad in the mesh)
+            gl::DepthMask(gl::TRUE_);
+            for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
+        }
+        iris_->endGeometry();
+        gl::BindVertexArray(0);
+        gl::DepthMask(gl::TRUE_);
+        gl::Disable(gl::BLEND);
+        gl::Enable(gl::CULL_FACE);
+    } else if (useMultiDraw_) {
         // Every pass's commands are made first and sent to the GPU in one go; then each pass is one call.
         commands_.clear();
         commandOffsets_.clear();
@@ -443,13 +507,12 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             const std::array<float, 3> up = {view.m[1], view.m[5], view.m[9]};
             sprites_.begin(viewProj, fogColor, fogRange, rainOn ? rainTexture_ : cloudTexture_, &models_.pictures(), lightmapTex_);
             for (const BlockBit& b : bits_) {
-                const float s = b.size * (0.6f + 0.4f * std::min(1.0f, b.life / std::max(0.001f, b.maxLife) * 2.0f));
+                const float s = b.size;  // (SingleQuadParticle.getQuadSize: the same size all its life)
                 const std::array<float, 3> c = {b.pos[0] - static_cast<float>(camera.x), b.pos[1] - static_cast<float>(camera.y), b.pos[2] - static_cast<float>(camera.z)};
                 const auto corner = [&](float sr, float su) {
                     return std::array<float, 3>{c[0] + right[0] * sr * s + up[0] * su * s, c[1] + right[1] * sr * s + up[1] * su * s, c[2] + right[2] * sr * s + up[2] * su * s};
                 };
-                const float alpha = std::clamp(b.life / std::max(0.001f, b.maxLife) * 2.0f, 0.0f, 1.0f);
-                sprites_.quad(corner(-1.0f, -1.0f), corner(1.0f, -1.0f), corner(1.0f, 1.0f), corner(-1.0f, 1.0f), b.u0, b.v0, b.u0 + 0.25f, b.v0 + 0.25f, b.tint, alpha, b.layer, true);
+                sprites_.quad(corner(-1.0f, -1.0f), corner(1.0f, -1.0f), corner(1.0f, 1.0f), corner(-1.0f, 1.0f), b.u0, b.v0, b.u0 + 0.25f, b.v0 + 0.25f, b.tint, 1.0f, b.layer, true);
             }
             if (rainOn) {  // the drops round the player, out to the Weather Radius: thin streaks that fall, each in its own place
                 const auto hash = [](unsigned n) {
@@ -481,18 +544,23 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             }
             sprites_.end();
         }
-        // (the bits fall whatever was drawn: gravity, then the height they landed at, and their life runs out)
+        // (the bits fall whatever was drawn: Particle.tick's gravity of 0.04 a tick and friction of 0.98, and where they land)
+        const float bitTicks = static_cast<float>(dt * 20.0);
+        const float bitFriction = std::pow(0.98f, bitTicks);
+        const float bitLanding = std::pow(0.7f, bitTicks);  // (a particle lying on the ground is slowed to 70% a tick)
         for (BlockBit& bit : bits_) {
             bit.life -= dt;
-            bit.velocity[1] -= 9.0f * dt;
+            bit.velocity[1] -= 0.8f * dt;  // (0.04 a tick, gravity 1.0)
             bit.pos[0] += bit.velocity[0] * dt;
             bit.pos[1] += bit.velocity[1] * dt;
             bit.pos[2] += bit.velocity[2] * dt;
+            bit.velocity[0] *= bitFriction;
+            bit.velocity[2] *= bitFriction;
             const int groundX = static_cast<int>(std::floor(bit.pos[0])), groundZ = static_cast<int>(std::floor(bit.pos[2]));
             const int groundY = static_cast<int>(std::floor(bit.pos[1]));
             if (level_.block(groundX, groundY, groundZ) != Block::Air || level_.block(groundX, groundY - 1, groundZ) != Block::Air) {
                 bit.pos[1] = std::floor(bit.pos[1]) + 1.02f;
-                bit.velocity = {bit.velocity[0] * 0.4f, 0.0f, bit.velocity[2] * 0.4f};
+                bit.velocity = {bit.velocity[0] * bitLanding, 0.0f, bit.velocity[2] * bitLanding};
             }
         }
         bits_.erase(std::remove_if(bits_.begin(), bits_.end(), [](const BlockBit& b) { return b.life <= 0.0f; }), bits_.end());

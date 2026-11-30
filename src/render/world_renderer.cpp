@@ -370,9 +370,9 @@ WorldRenderer::WorldRenderer(BlockModels& models, std::int64_t seed, TerrainStyl
     gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(indices.size() * sizeof(std::uint32_t)), indices.data(), gl::STATIC_DRAW);
     gl::BindVertexArray(0);
 
-    // The shared vertex arena: one buffer, one vertex array. Start at 8M vertices (160 MB) so low and medium render distances
-    // never have to grow it (growing copies the whole buffer, a brief stall); high ones grow a few times during the first load.
-    arenaCapacity_ = 8u * 1024u * 1024u;
+    // The shared vertex arena: one buffer, one vertex array. Start at 2M vertices (40 MB) for low RAM usage;
+    // it grows in 2M chunks as needed (growing copies the buffer, a brief stall). This is much friendlier to low-end GPUs.
+    arenaCapacity_ = 2u * 1024u * 1024u;
     gl::GenBuffers(1, &arenaBuffer_);
     gl::BindBuffer(gl::ARRAY_BUFFER, arenaBuffer_);
     gl::BufferData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(arenaCapacity_ * sizeof(MeshVertex)), nullptr, gl::DYNAMIC_DRAW);
@@ -486,21 +486,30 @@ void WorldRenderer::setBlockTextureMipmaps(int levels) {
     gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, wanted > 0 ? gl::NEAREST_MIPMAP_LINEAR : gl::NEAREST);
 }
 
-void WorldRenderer::spawnBlockBits(int x, int y, int z, const std::string& blockName, int count) {
+void WorldRenderer::spawnBlockBits(int x, int y, int z, Block block, int count) {
     if (count <= 0) return;
-    const float layer = static_cast<float>(models_.layerFor("block/" + blockName));
-    for (int i = 0; i < count; ++i) {
+    // ClientLevel.addDestroyBlockEffect: a TerrainParticle for every quarter-block cell of the block's shape (a full cube is 4 x 4 x 4, 64 of
+    // them), set off away from the middle by its own offset, and made of the model's "particle" picture - a grass block throws dirt, a log
+    // throws its bark - not of the block's top face or its name.
+    const float layer = static_cast<float>(models_.render(block).particleLayer);
+    // The game's cells: each of the 64 quarter cells in turn (i * count / 64 steps, so "decreased" keeps them spread over the block), the
+    // particle at the cell's middle and thrown along the cell's offset from the block's middle.
+    for (int i = 0; i < 64; ++i) {
+        if ((i * count) / 64 == ((i + 1) * count) / 64) continue;
+        const int cx = i & 3, cy = (i >> 2) & 3, cz = i >> 4;
+        const float fx = static_cast<float>(cx) / 4.0f + 0.125f, fy = static_cast<float>(cy) / 4.0f + 0.125f, fz = static_cast<float>(cz) / 4.0f + 0.125f;
         BlockBit bit;
-        // The game's BreakingItemParticle: the bit starts anywhere in the block, thrown out slowly and a little up, and the picture is a small square of the block's.
-        bit.pos = {static_cast<float>(x) + bitRandom(), static_cast<float>(y) + bitRandom(), static_cast<float>(z) + bitRandom()};
-        bit.velocity = {(bitRandom() - 0.5f) * 1.6f, bitRandom() * 1.2f + 0.4f, (bitRandom() - 0.5f) * 1.6f};
-        bit.maxLife = 0.6f + bitRandom() * 0.6f;
+        bit.pos = {static_cast<float>(x) + fx, static_cast<float>(y) + fy, static_cast<float>(z) + fz};
+        // Particle: the offset, then a random +/-0.4 on each axis.
+        bit.velocity = {(fx - 0.5f) + (bitRandom() - 0.5f) * 0.8f, (fy - 0.5f) + (bitRandom() - 0.5f) * 0.8f, (fz - 0.5f) + (bitRandom() - 0.5f) * 0.8f};
+        // Particle: the life is 4 / (0.1 to 1) ticks, so between a fifth of a second and two (TerrainParticle keeps the full opacity to the end).
+        bit.maxLife = (4.0f / (bitRandom() * 0.9f + 0.1f)) / 20.0f;
         bit.life = bit.maxLife;
-        bit.size = 0.07f + bitRandom() * 0.05f;
+        bit.size = 0.05f;  // (TextureSheetParticle's quad size of 0.1, halved by TerrainParticle)
         bit.u0 = std::floor(bitRandom() * 4.0f) * 0.25f;
         bit.v0 = std::floor(bitRandom() * 4.0f) * 0.25f;
         bit.layer = layer;
-        bit.tint = {1.0f, 1.0f, 1.0f};
+        bit.tint = {0.6f, 0.6f, 0.6f};  // (TerrainParticle: the picture dimmed to 60%)
         bits_.push_back(bit);
     }
 }
@@ -579,10 +588,10 @@ void WorldRenderer::arenaCompact(std::size_t newCapacity) {
 // keeps the whole buffer in system memory as well, so a buffer that stays at its largest size keeps all that RAM for nothing.
 void WorldRenderer::arenaMaybeShrink() {
     constexpr std::size_t kStep = 2u * 1024u * 1024u;  // vertices: 40 MB
-    constexpr std::size_t kMinimum = 8u * 1024u * 1024u;
+    constexpr std::size_t kMinimum = 2u * 1024u * 1024u;  // match initial size
     if (arenaCapacity_ <= kMinimum || arenaUsed_ < arenaDead_) return;
     const std::size_t live = arenaUsed_ - arenaDead_;
-    if (live * 2 > arenaCapacity_) return;  // still more than half full: leave it
+    if (live * 3 > arenaCapacity_ * 2) return;  // still more than 2/3 full: leave it (was 1/2)
     std::size_t target = (live + live / 4 + kStep - 1) / kStep * kStep;  // a quarter of room to grow into
     target = std::max(target, kMinimum);
     if (target >= arenaCapacity_) return;

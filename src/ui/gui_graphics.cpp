@@ -223,8 +223,14 @@ void GuiGraphics::renderTooltip() {
         tooltipPending_ = false;
         const std::vector<TooltipLine> lines = std::move(itemTooltipLines_);
         itemTooltipLines_.clear();
+        const auto lineWidth = [&](const TooltipLine& l) {
+            if (l.styled.empty()) return font_.width(l.text);
+            int w = 0;
+            for (const TextSpan& span : l.styled) w += font_.width(span.text, span.bold);
+            return w;
+        };
         int width = 0;
-        for (const TooltipLine& l : lines) width = std::max(width, font_.width(l.text));
+        for (const TooltipLine& l : lines) width = std::max(width, lineWidth(l));
         const int height = lines.size() == 1 ? 8 : 10 * static_cast<int>(lines.size()) + 2;
         // DefaultTooltipPositioner.
         int x = itemTooltipMouseX_ + 12;
@@ -236,7 +242,16 @@ void GuiGraphics::renderTooltip() {
         blitSprite("tooltip/frame", x - 12, y - 12, width + 24, height + 24);
         int lineY = y;
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            text(lines[i].text, static_cast<float>(x), static_cast<float>(lineY), lines[i].argb);
+            if (lines[i].styled.empty()) {
+                text(lines[i].text, static_cast<float>(x), static_cast<float>(lineY), lines[i].argb);
+            } else {  // every run in its own colour, on the tooltip's own background
+                float pen = static_cast<float>(x);
+                for (const TextSpan& span : lines[i].styled) {
+                    const std::uint32_t rgb = span.hasColor ? span.rgb : (lines[i].argb & 0xFFFFFFu);
+                    text(span.text, pen, static_cast<float>(lineY), (lines[i].argb & 0xFF000000u) | (rgb & 0xFFFFFFu), true, span.underlined, span.bold);
+                    pen += static_cast<float>(font_.width(span.text, span.bold));
+                }
+            }
             lineY += 10 + (i == 0 ? 2 : 0);
         }
         return;

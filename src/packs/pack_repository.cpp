@@ -38,29 +38,124 @@ std::optional<std::vector<unsigned char>> readFileBytes(const fs::path& file) {
 
 }  // namespace
 
+namespace {
+
+// A pack format: a major number, and a minor one ("97.1" is 26.3). A plain number in pack.mcmeta names only the major
+// format, and takes any minor of it (a pack written as "pack_format": 97 is for 97.x).
+struct PackFormat {
+    int major = 0;
+    int minor = -1;  // -1: any
+};
+
+// "97", or "[major, minor]".
+std::optional<PackFormat> formatOf(const json& value) {
+    if (value.is_number_integer()) return PackFormat{value.get<int>(), -1};
+    if (value.is_array() && value.size() == 2 && value[0].is_number_integer() && value[1].is_number_integer()) {
+        return PackFormat{value[0].get<int>(), value[1].get<int>()};
+    }
+    return std::nullopt;
+}
+
+struct FormatRange {
+    PackFormat min, max;
+    [[nodiscard]] bool contains(int major, int minor) const {
+        const bool above = major > min.major || (major == min.major && (min.minor < 0 || minor >= min.minor));
+        const bool below = major < max.major || (major == max.major && (max.minor < 0 || minor <= max.minor));
+        return above && below;
+    }
+};
+
+// The ranges a "formats" field names: a number, [min, max], [[major, minor], [major, minor]] (a range), a list of any of
+// those (any of them matches), or {min_inclusive, max_inclusive} (what supported_formats used to be).
+std::vector<FormatRange> rangesOf(const json& value) {
+    std::vector<FormatRange> ranges;
+    if (value.is_number_integer()) {
+        const PackFormat one{value.get<int>(), -1};
+        ranges.push_back({one, one});
+        return ranges;
+    }
+    if (value.is_array()) {
+        // Two formats are the ends of a range: [min, max], with "97" or "[major, minor]" written for either end.
+        if (value.size() == 2) {
+            if (const auto low = formatOf(value[0]), high = formatOf(value[1]); low && high) {
+                ranges.push_back({*low, *high});
+                return ranges;
+            }
+        }
+        for (const json& entry : value) {
+            for (const FormatRange& range : rangesOf(entry)) ranges.push_back(range);
+        }
+        return ranges;
+    }
+    if (value.is_object()) {
+        if (value.contains("min_inclusive") || value.contains("max_inclusive")) {
+            const auto low = value.contains("min_inclusive") ? formatOf(value["min_inclusive"]) : std::nullopt;
+            const auto high = value.contains("max_inclusive") ? formatOf(value["max_inclusive"]) : std::nullopt;
+            if (low) ranges.push_back({*low, high.value_or(*low)});
+            return ranges;
+        }
+        if (value.contains("min_format") || value.contains("max_format")) {
+            const auto low = value.contains("min_format") ? formatOf(value["min_format"]) : std::nullopt;
+            const auto high = value.contains("max_format") ? formatOf(value["max_format"]) : low;
+            if (low) ranges.push_back({*low, high.value_or(*low)});
+        }
+    }
+    return ranges;
+}
+
+bool matchesThisGame(const json& formats) {
+    for (const FormatRange& range : rangesOf(formats)) {
+        if (range.contains(PackRepository::kResourcePackFormat, PackRepository::kResourcePackFormatMinor)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 PackCompatibility PackRepository::checkFormat(const std::string& mcmetaJson) {
     const json root = json::parse(mcmetaJson, nullptr, /*allow_exceptions=*/false);
     if (!root.is_object() || !root.contains("pack") || !root["pack"].is_object()) {
         return PackCompatibility::Broken;
     }
     const json& pack = root["pack"];
-    int minFormat = -1;
-    int maxFormat = -1;
-    if (pack.contains("min_format") && pack["min_format"].is_number_integer()) {
-        minFormat = pack["min_format"].get<int>();
-        maxFormat = pack.contains("max_format") && pack["max_format"].is_number_integer()
-                        ? pack["max_format"].get<int>()
-                        : minFormat;
-    } else if (pack.contains("pack_format") && pack["pack_format"].is_number_integer()) {
-        minFormat = maxFormat = pack["pack_format"].get<int>();
-    } else {
-        return PackCompatibility::Broken;
+    std::vector<FormatRange> ranges;
+    if (pack.contains("min_format") || pack.contains("max_format")) {
+        const auto low = pack.contains("min_format") ? formatOf(pack["min_format"]) : std::nullopt;
+        const auto high = pack.contains("max_format") ? formatOf(pack["max_format"]) : low;
+        if (low) ranges.push_back({*low, high.value_or(*low)});
+    } else if (pack.contains("supported_formats")) {
+        ranges = rangesOf(pack["supported_formats"]);
+    } else if (pack.contains("pack_format")) {
+        if (const auto one = formatOf(pack["pack_format"])) ranges.push_back({*one, *one});
     }
-    if (kResourcePackFormat < minFormat) return PackCompatibility::TooNew;
-    if (kResourcePackFormat > maxFormat) return PackCompatibility::TooOld;
-    return PackCompatibility::Compatible;
+    if (ranges.empty()) return PackCompatibility::Broken;
+    for (const FormatRange& range : ranges) {
+        if (range.contains(kResourcePackFormat, kResourcePackFormatMinor)) return PackCompatibility::Compatible;
+    }
+    // Which side: older than every range of the pack (the pack needs a newer game), or newer than all of them.
+    bool olderThanAll = true;
+    for (const FormatRange& range : ranges) {
+        const bool older = kResourcePackFormat < range.min.major ||
+                           (kResourcePackFormat == range.min.major && range.min.minor >= 0 && kResourcePackFormatMinor < range.min.minor);
+        if (!older) olderThanAll = false;
+    }
+    return olderThanAll ? PackCompatibility::TooNew : PackCompatibility::TooOld;
 }
 
+// The overlay folders of a pack that are for this game's format, in the order the pack lists them (OverlayMetadata).
+std::vector<std::string> PackRepository::overlaysOf(const std::string& mcmetaJson) {
+    std::vector<std::string> directories;
+    const json root = json::parse(mcmetaJson, nullptr, /*allow_exceptions=*/false);
+    if (!root.is_object() || !root.contains("overlays") || !root["overlays"].is_object()) return directories;
+    const json& overlays = root["overlays"];
+    if (!overlays.contains("entries") || !overlays["entries"].is_array()) return directories;
+    for (const json& entry : overlays["entries"]) {
+        if (!entry.is_object() || !entry.contains("directory") || !entry["directory"].is_string()) continue;
+        if (!entry.contains("formats") || !matchesThisGame(entry["formats"])) continue;
+        directories.push_back(entry["directory"].get<std::string>());
+    }
+    return directories;
+}
 std::string PackRepository::readDescription(const std::string& mcmetaJson) {
     const json root = json::parse(mcmetaJson, nullptr, /*allow_exceptions=*/false);
     if (!root.is_object() || !root.contains("pack") || !root["pack"].is_object()) return {};
@@ -177,18 +272,49 @@ std::shared_ptr<const ResourceSource> PackRepository::openSource(const std::stri
     const PackInfo* info = find(id);
     if (info == nullptr || id == "vanilla") return nullptr;
 
-    const auto openZip = [](const fs::path& file) -> std::shared_ptr<const ResourceSource> {
+    const auto openZip = [](const fs::path& file, std::vector<std::string> overlays) -> std::shared_ptr<const ResourceSource> {
         auto zip = ZipArchive::open(file);
-        return zip ? makeZipPack(std::move(*zip)) : nullptr;
+        if (!zip) return nullptr;
+        std::vector<std::shared_ptr<const ResourceSource>> layers;
+        for (const std::string& dir : overlays) {
+            const std::string prefix = dir + "/";
+            if (zip->contains(prefix + "assets")) layers.push_back(makeZipPack(*zip, prefix));
+        }
+        return makeOverlayPack(std::move(layers), makeZipPack(std::move(*zip)));
     };
-    if (info->builtIn) return openZip(assetsRoot_ / "minecraft" / "resourcepacks" / (id + ".zip"));
+    // The overlays a pack has for this game's format: they are looked at before the pack's own files (PackRepository.readOverlays).
+    const auto overlaysFor = [](const auto& readText) {
+        const auto mcmeta = readText();
+        return mcmeta ? overlaysOf(*mcmeta) : std::vector<std::string>{};
+    };
+    if (info->builtIn) {
+        const fs::path file = assetsRoot_ / "minecraft" / "resourcepacks" / (id + ".zip");
+        return openZip(file, overlaysFor([&] {
+                            auto zip = ZipArchive::open(file);
+                            return zip ? zip->readText("pack.mcmeta") : std::nullopt;
+                        }));
+    }
 
     constexpr std::string_view kFilePrefix = "file/";
     if (id.rfind(kFilePrefix, 0) != 0) return nullptr;
     const fs::path path = !info->path.empty() ? info->path : packDirectory() / id.substr(kFilePrefix.size());
     std::error_code ec;
-    if (fs::is_directory(path, ec)) return makeDirectoryPack(path);
-    return openZip(path);
+    if (fs::is_directory(path, ec)) {
+        const auto overlays = overlaysFor([&]() -> std::optional<std::string> {
+            std::ifstream in(path / "pack.mcmeta", std::ios::binary);
+            if (!in) return std::nullopt;
+            return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        });
+        std::vector<std::shared_ptr<const ResourceSource>> layers;
+        for (const std::string& dir : overlays) {
+            if (fs::is_directory(path / dir / "assets", ec)) layers.push_back(makeDirectoryPack(path / dir));
+        }
+        return makeOverlayPack(std::move(layers), makeDirectoryPack(path));
+    }
+    return openZip(path, overlaysFor([&] {
+                       auto zip = ZipArchive::open(path);
+                       return zip ? zip->readText("pack.mcmeta") : std::nullopt;
+                   }));
 }
 
 const PackInfo* PackRepository::find(const std::string& id) const {

@@ -1,9 +1,13 @@
 #pragma once
 
 #include "falcon/game/game_options_screen.hpp"
+#include "falcon/gfx/texture.hpp"
+#include "falcon/shaderpacks/modrinth.hpp"
 
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace falcon {
 
@@ -31,6 +35,9 @@ public:
     void mouseDragged(double x, double y) override;
     bool mouseScrolled(double x, double y, double dy) override;
     bool keyPressed(int key, int mods) override;
+    // A pack dragged from the file manager onto the Shaders page is installed (and made the one in
+    // use); on any other page the drop is ignored.
+    void filesDropped(const std::vector<std::filesystem::path>& paths) override;
     void onClose() override;  // Escape: the search first, then the screen
 
 protected:
@@ -51,6 +58,36 @@ private:
     // The Developer page: how the last few hundred frames were spent (which task takes the most of an average frame, the average, the 1% and 0.1% lows, the LODs, the
     // chunks and the memory), and the buttons of the "Highest FPS Test" (which strips every setting to its least and measures again).
     void drawDeveloper(GuiGraphics& graphics);
+    // The Shaders page: the installed packs as cards (banner, icon, name, description, the button
+    // that turns one on or off), a tab for Modrinth's most downloaded shader projects (each with its
+    // own Install button), and what the last action said.
+    static constexpr int kShadersPage = 6;
+    void drawShaders(GuiGraphics& graphics, int mouseX, int mouseY);
+    void refreshShaderPacks();
+    void applyShaderPack(const std::string& id);  // compiles it through services_.shadersChanged
+    void installShaderPack(const std::filesystem::path& file);
+    void downloadShader(const ShaderListing& listing);
+    // The picture of a Modrinth URL (downloaded by the browser thread), uploaded once and kept.
+    [[nodiscard]] const Texture2D* listingImage(const std::string& url);
+    struct ShaderButton {
+        Rect rect;
+        std::string label;
+        int action = 0;  // 0 enable, 1 disable, 2 remove, 3 install, 4 show installed, 5 show Modrinth
+        std::string id;
+        int listing = -1;
+    };
+    struct ShaderCard {
+        Rect rect;
+        std::vector<ShaderButton> buttons;
+    };
+    std::unique_ptr<ModrinthShaders> modrinth_;  // the catalogue, on its own thread (made on first use)
+    std::vector<ShaderListing> listings_;
+    std::unordered_map<std::string, Texture2D> listingImages_;
+    std::vector<ShaderCard> shaderCards_;  // what was drawn last frame, for the mouse
+    std::string shaderNote_;               // the last action's word (applied, installed, why it failed)
+    bool modrinthTab_ = false;             // the Modrinth results are shown rather than the installed packs
+    bool shaderListStale_ = true;          // the pack folder is read again before the next draw
+    float shaderScroll_ = 0.0f;
     bool confirmHighestFps_ = false;  // the Highest FPS Test's "Are you sure?" panel is up (its buttons are made when it is drawn)
     std::string developerNote_;       // the panel's last word (what was applied, what was restored)
 

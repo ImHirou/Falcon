@@ -33,7 +33,8 @@ struct PackInfo {
 // <game dir>/resourcepacks and in the extra folders (Falcon's own, %LOCALAPPDATA%\Falcon\resourcepacks): folders and .zip files.
 class PackRepository {
 public:
-    static constexpr int kResourcePackFormat = 97;  // 26.3
+    static constexpr int kResourcePackFormat = 97;  // 26.3 (SharedConstants.RESOURCE_PACK_FORMAT_MAJOR)
+    static constexpr int kResourcePackFormatMinor = 1;
 
     // `assetsRoot` is the unpacked "assets" folder (it holds minecraft/resourcepacks/*.zip and,
     // next to it, the Default pack's pack.png). `gameDir` is the .minecraft folder.
@@ -60,6 +61,8 @@ public:
     [[nodiscard]] static PackCompatibility checkFormat(const std::string& mcmetaJson);
     // The pack.mcmeta description as plain text (a string or a {"text": ...} component).
     [[nodiscard]] static std::string readDescription(const std::string& mcmetaJson);
+    // The overlay folders of a pack.mcmeta that are for this game's format, in the order the pack lists them.
+    [[nodiscard]] static std::vector<std::string> overlaysOf(const std::string& mcmetaJson);
 
 private:
     std::map<std::string, PackInfo> packs_;

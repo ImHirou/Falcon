@@ -82,6 +82,8 @@ struct StateRender {
     RenderType type = RenderType::Opaque;
     // Model: what to draw.
     std::vector<ModelPart> parts;
+    // The picture a broken block's bits come from: the model's "particle" texture (a grass block throws dirt, not grass).
+    std::uint16_t particleLayer = 0;
     // Fluid: the pictures (still for the top, flowing for the sides) and tint index.
     std::uint16_t fluidStill = 0;
     std::uint16_t fluidFlow = 0;
