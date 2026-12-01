@@ -150,6 +150,10 @@ private:
         BiomeId biome = kNoBiome;
     };
     [[nodiscard]] static std::int64_t distance(const Node& n, const std::int64_t* t);
+    // The same, but only the comparison with `limit` matters: once the partial sum is already greater than `limit` the
+    // answer is a value greater than `limit`, so the rest of the dimensions are not added. A pruned child costs one or
+    // two dimensions instead of seven (the descent is the dearest part of making a chunk).
+    [[nodiscard]] static std::int64_t distanceWithin(const Node& n, const std::int64_t* t, std::int64_t limit);
     [[nodiscard]] std::int32_t searchNode(std::int32_t node, const std::int64_t* t, std::int32_t best) const;
     void descendCanonical(std::int32_t node, const std::int64_t* t, std::int32_t& best, std::int64_t& bestDist) const;
 

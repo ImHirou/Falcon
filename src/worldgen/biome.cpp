@@ -488,6 +488,18 @@ std::int64_t RTree::distance(const Node& n, const std::int64_t* t) {
     return sum;
 }
 
+std::int64_t RTree::distanceWithin(const Node& n, const std::int64_t* t, std::int64_t limit) {
+    std::int64_t sum = 0;
+    for (int k = 0; k < kDims; ++k) {
+        const std::int64_t d1 = t[k] - n.hi[k];
+        const std::int64_t d2 = n.lo[k] - t[k];
+        const std::int64_t d = d1 > 0 ? d1 : (d2 > 0 ? d2 : 0);
+        sum += d * d;
+        if (sum > limit) return limit == std::numeric_limits<std::int64_t>::max() ? sum : limit + 1;
+    }
+    return sum;
+}
+
 std::int32_t RTree::searchNode(std::int32_t node, const std::int64_t* t, std::int32_t best) const {
     const Node& n = nodes_[static_cast<std::size_t>(node)];
     if (n.count == 0) return node;
@@ -537,7 +549,8 @@ void RTree::descendCanonical(std::int32_t node, const std::int64_t* t, std::int3
     const std::int32_t* kids = &childIndex_[static_cast<std::size_t>(n.first)];
     for (std::int32_t i = 0; i < n.count; ++i) {
         const Node& c = nodes_[static_cast<std::size_t>(kids[i])];
-        const std::int64_t d = distance(c, t);
+        // (Only the comparison with bestDist matters here; the leaf below sets bestDist with its exact distance.)
+        const std::int64_t d = distanceWithin(c, t, bestDist);
         if (d < bestDist || (d == bestDist && (best < 0 || c.minRank < nodes_[static_cast<std::size_t>(best)].minRank))) descendCanonical(kids[i], t, best, bestDist);
     }
 }
