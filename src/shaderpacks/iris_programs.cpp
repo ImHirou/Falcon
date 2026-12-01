@@ -83,6 +83,8 @@ std::map<std::string, std::string> environment(const ProgramSpec& spec, bool ver
     if (base != name) macros[base] = "1";
     if (spec.shadow) macros["SHADOW"] = "1";
     macros[vertex ? "VERTEX_SHADER" : "FRAGMENT_SHADER"] = "1";
+    // (the older spelling of the two: packs like BSL split their program files with #ifdef VSH / FSH)
+    macros[vertex ? "VSH" : "FSH"] = "1";
     return macros;
 }
 
@@ -324,15 +326,43 @@ const Declaration kUniforms[] = {
 const char* const kIntroduce = R"GLSL(#version 330 core
 
 // ---- Falcon's Iris/OptiFine environment ----
-// The shims for what GLSL 3.30 core took away from old shaders.
+// The shims for what GLSL 3.30 core took away from old shaders. The texture functions are the
+// pack's own replaced by wrappers of another name, not by `texture` itself: a pack like BSL
+// declares `uniform sampler2D texture;`, and that variable would hide the function of the name.
+vec4 irisTexture2D(sampler2D s, vec2 c) { return texture(s, c); }
+vec4 irisTexture3D(sampler3D s, vec3 c) { return texture(s, c); }
+vec4 irisTextureCube(samplerCube s, vec3 c) { return texture(s, c); }
+vec4 irisTexture2DProj(sampler2D s, vec3 c) { return textureProj(s, c); }
+vec4 irisTexture2DProj(sampler2D s, vec4 c) { return textureProj(s, c); }
+vec4 irisTexture2DLod(sampler2D s, vec2 c, float lod) { return textureLod(s, c, lod); }
+vec4 irisTexture2DLodARB(sampler2D s, vec2 c, float lod) { return textureLod(s, c, lod); }
+vec4 irisTexture2DGradARB(sampler2D s, vec2 c, vec2 dx, vec2 dy) { return textureGrad(s, c, dx, dy); }
+vec4 irisTexture2DProjLodARB(sampler2D s, vec4 c, float lod) { return textureProjLod(s, c, lod); }
+vec4 irisTexture2DProjGradARB(sampler2D s, vec4 c, vec2 dx, vec2 dy) { return textureProjGrad(s, c, dx, dy); }
+vec4 irisTexture3DLodARB(sampler3D s, vec3 c, float lod) { return textureLod(s, c, lod); }
+vec4 irisTexture3DGradARB(sampler3D s, vec3 c, vec3 dx, vec3 dy) { return textureGrad(s, c, dx, dy); }
+vec4 irisTextureCubeLodARB(samplerCube s, vec3 c, float lod) { return textureLod(s, c, lod); }
+vec4 irisTextureCubeGradARB(samplerCube s, vec3 c, vec3 dx, vec3 dy) { return textureGrad(s, c, dx, dy); }
+vec4 irisShadow2D(sampler2DShadow s, vec3 c) { return vec4(texture(s, c)); }
+vec4 irisShadow2D(sampler2D s, vec3 c) { return texture(s, c.xy); }
+vec4 irisShadow2DProj(sampler2DShadow s, vec4 c) { return vec4(textureProj(s, c)); }
+vec4 irisShadow2DProj(sampler2D s, vec4 c) { return textureProj(s, c); }
 #define attribute in
-#define texture2D texture
-#define texture3D texture
-#define textureCube texture
-#define texture2DLod textureLod
-#define texture2DProj textureProj
-#define shadow2D(sampler, coord) vec4(texture(sampler, coord))
-#define shadow2DProj(sampler, coord) vec4(textureProj(sampler, coord))
+#define texture2D irisTexture2D
+#define texture3D irisTexture3D
+#define textureCube irisTextureCube
+#define texture2DLod irisTexture2DLod
+#define texture2DProj irisTexture2DProj
+#define texture2DLodARB irisTexture2DLodARB
+#define texture2DGradARB irisTexture2DGradARB
+#define texture2DProjLodARB irisTexture2DProjLodARB
+#define texture2DProjGradARB irisTexture2DProjGradARB
+#define texture3DLodARB irisTexture3DLodARB
+#define texture3DGradARB irisTexture3DGradARB
+#define textureCubeLodARB irisTextureCubeLodARB
+#define textureCubeGradARB irisTextureCubeGradARB
+#define shadow2D(s, c) irisShadow2D(s, c)
+#define shadow2DProj(s, c) irisShadow2DProj(s, c)
 
 // What renderStage is: the game's own list, which packs compare against by name.
 #define MC_RENDER_STAGE_NONE 0
@@ -501,10 +531,11 @@ std::vector<IrisProgram> readIrisPrograms(const ShaderPacks& packs, const Shader
         program.fullscreen = spec.fullscreen;
         program.compute = spec.compute;
 
-        // The current layout: one file for the program, each stage inside its own #ifdef.
+        // The current layout: one file for the program, each stage inside its own #ifdef (of
+        // VERTEX_SHADER or VSH, and FRAGMENT_SHADER or FSH).
         const std::string programFile = "program/" + spec.name + ".glsl";
         if (const auto text = readFile(programFile)) {
-            if (text->find("VERTEX_SHADER") != std::string::npos) {
+            {
                 GlslPreprocessor preprocessor(readFile, environment(spec, true));
                 auto result = preprocessor.run(programFile);
                 program.errors.insert(program.errors.end(), result.errors.begin(), result.errors.end());
@@ -581,10 +612,15 @@ std::string irisProgramSource(const IrisProgram& program, bool vertex) {
         }
     }
     const std::set<std::string> declared = declaredNames(body);
+    // A uniform one stage declares is left to both: two stages of one program must agree on a name's
+    // type, so a declaration Falcon supplies to the other stage would fight the pack's (BSL declares
+    // `sampler2DShadow shadowtex0`, and a `sampler2D` of the name will not link with it).
+    const std::set<std::string> otherStage = declaredNames(vertex ? program.fragmentSource : program.vertexSource);
 
     std::string source = kIntroduce;
     for (const Declaration& declaration : kUniforms) {
-        if (!declared.contains(declaration.name)) source += std::string(declaration.text) + "\n";
+        if (declared.contains(declaration.name) || otherStage.contains(declaration.name)) continue;
+        source += std::string(declaration.text) + "\n";
     }
     if (vertex) {
         source += kVertexDeclarations;
