@@ -153,6 +153,25 @@ ItemStack stackFromNbt(const NbtTag& tag) {
     stack.customName = parseLegacyFormatting(tag.getString("name"));
     stack.components = tag.getString("components");
     stack.variantName = tag.getString("variant");
+    // Potions carry their liquid colour in the "minecraft:custom_color" component (0xAARRGGBB integer).
+    if (!stack.components.empty()) {
+        const std::string& comp = stack.components;
+        std::size_t pos = comp.find("minecraft:custom_color");
+        if (pos != std::string::npos) {
+            std::size_t colon = comp.find(':', pos);
+            if (colon != std::string::npos) {
+                std::size_t start = colon + 1;
+                while (start < comp.size() && (comp[start] == ' ' || comp[start] == '\t' || comp[start] == '\n')) ++start;
+                std::size_t end = start;
+                while (end < comp.size() && (std::isdigit(static_cast<unsigned char>(comp[end])) || comp[end] == '-')) ++end;
+                if (end > start) {
+                    try {
+                        stack.tintColor = std::stoi(comp.substr(start, end - start)) & 0xFFFFFFu;
+                    } catch (...) {}
+                }
+            }
+        }
+    }
     return stack;
 }
 
