@@ -52,6 +52,7 @@ constexpr MobSpec kMobs[] = {
     {"illusioner", "illusioner", "illager/illusioner", 'b', 1.0f, 0.6f, 1.95f},
     {"witch", "witch", "witch/witch", 'b', 1.0f, 0.6f, 1.95f},
     {"iron_golem", "iron_golem", "iron_golem/iron_golem", 'b', 1.0f, 1.4f, 2.7f},
+    {"copper_golem", "copper_golem", "copper_golem/copper_golem", 'b', 1.0f, 1.4f, 2.7f},
     {"creeper", "creeper", "creeper/creeper", 'q', 1.0f, 0.6f, 1.7f},
     {"pig", "pig", "pig/pig_temperate", 'q', 1.0f, 0.9f, 0.9f},
     {"cow", "cow", "cow/cow_temperate", 'q', 1.0f, 0.9f, 1.4f},
@@ -172,6 +173,9 @@ std::unique_ptr<MobRenderer> MobRenderer::create(const ResourceManager& resource
     out->uSkin_ = out->shader_.uniform("uSkin");
     out->uTint_ = out->shader_.uniform("uTint");
     out->uHurt_ = out->shader_.uniform("uHurt");
+    out->uFogColor_ = out->shader_.uniform("uFogColor");
+    out->uFogRange_ = out->shader_.uniform("uFogRange");
+    out->uEnvFog_ = out->shader_.uniform("uEnvFog");
     gl::GenVertexArrays(1, &out->vao_);
     gl::GenBuffers(1, &out->vbo_);
     gl::BindVertexArray(out->vao_);
@@ -225,7 +229,8 @@ MobRenderer::Loaded& MobRenderer::load(const std::string& type) {
     return entry;
 }
 
-void MobRenderer::render(const Matrix4f& viewProj, const std::array<double, 3>& cam, const std::string& type, const MobPose& pose) {
+void MobRenderer::render(const Matrix4f& viewProj, const std::array<double, 3>& cam, const std::string& type, const MobPose& pose,
+                         const std::array<float, 3>& fogColor, const std::array<float, 2>& fogRange, const std::array<float, 2>& envFog) {
     Loaded& loaded = load(type);
     if (!loaded.ok) return;
     EntityPart model = loaded.kind == 'S' && (pose.standFlags & 1) != 0 && loaded.small ? *loaded.small : loaded.model;  // posed on a copy
@@ -300,6 +305,12 @@ void MobRenderer::render(const Matrix4f& viewProj, const std::array<double, 3>& 
             if (rightArm != nullptr) rightArm->rotation[0] = std::cos(p + kPi) * 2.0f * s * 0.5f;
             if (leftArm != nullptr) leftArm->rotation[0] = std::cos(p) * 2.0f * s * 0.5f;
         }
+        if (type == "spider" || type == "cave_spider") {  // SpiderModel.setupAnim: the legs step as the spider walks
+            const char* legs[8] = {"leg1", "leg2", "leg3", "leg4", "leg5", "leg6", "leg7", "leg8"};
+            for (int i = 0; i < 8; ++i) {
+                if (EntityPart* leg = model.find(legs[i])) leg->rotation[0] = (i % 2 == 0 ? swingA : swingB);
+            }
+        }
     }
     const double k = static_cast<double>(loaded.scale);
     Xf entity;
@@ -343,6 +354,9 @@ void MobRenderer::render(const Matrix4f& viewProj, const std::array<double, 3>& 
     gl::UniformMatrix4fv(uProj_, 1, 0, viewProj.m.data());
     gl::Uniform3f(uLight_, pose.light[0], pose.light[1], pose.light[2]);
     gl::Uniform1i(uSkin_, 0);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, fogColor[0], fogColor[1], fogColor[2]);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, fogRange[0], fogRange[1]);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, envFog[0], envFog[1]);
     gl::BindVertexArray(vao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
     const auto draw = [&](const std::vector<Vertex>& list, const Texture2D& texture, float r, float g, float b) {
@@ -450,6 +464,9 @@ void MobRenderer::renderItemFrame(const Matrix4f& viewProj, const std::array<dou
     gl::Uniform1i(uSkin_, 0);
     gl::Uniform3f(uTint_, 1.0f, 1.0f, 1.0f);
     gl::Uniform1f(uHurt_, 0.0f);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, 0.0f, 0.0f, 0.0f);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, 1.0e9f, 1.0e9f);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, 1.0e9f, 1.0e9f);
     gl::BindVertexArray(vao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
     const auto draw = [&](const std::vector<Vertex>& list, const Texture2D& texture) {
@@ -506,6 +523,9 @@ void MobRenderer::renderPainting(const Matrix4f& viewProj, const std::array<doub
     gl::Uniform1i(uSkin_, 0);
     gl::Uniform3f(uTint_, 1.0f, 1.0f, 1.0f);
     gl::Uniform1f(uHurt_, 0.0f);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, 0.0f, 0.0f, 0.0f);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, 1.0e9f, 1.0e9f);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, 1.0e9f, 1.0e9f);
     gl::BindVertexArray(vao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
     const auto draw = [&](const std::vector<Vertex>& list, const Texture2D& texture) {

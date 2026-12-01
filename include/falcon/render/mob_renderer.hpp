@@ -58,7 +58,8 @@ public:
 
     // Draws a mob into the frame that was just drawn; `viewProj` is that frame's view and projection, `cam` where its camera is. Nothing happens for a type that is not supported
     // or whose files are missing.
-    void render(const Matrix4f& viewProj, const std::array<double, 3>& cam, const std::string& type, const MobPose& pose);
+    void render(const Matrix4f& viewProj, const std::array<double, 3>& cam, const std::string& type, const MobPose& pose,
+                const std::array<float, 3>& fogColor, const std::array<float, 2>& fogRange, const std::array<float, 2>& envFog);
     // An item frame: its wooden frame (the glow one has a different back) with the picture of what is in it, turned by `rotation` eighths of a turn; `position` is where the entity is
     // (the middle of the frame's plane), `yaw` the way it faces (0 is south). `icon` may be null for an empty frame.
     void renderItemFrame(const Matrix4f& viewProj, const std::array<double, 3>& cam, bool glow, const std::array<double, 3>& position, float yaw, const Texture2D* icon, int rotation,
@@ -97,6 +98,7 @@ private:
     std::map<std::string, std::unique_ptr<Texture2D>> paintingTextures_;  // by file name; null for one the game does not have
     ShaderProgram shader_;
     gl::GLint uProj_ = -1, uLight_ = -1, uSkin_ = -1, uTint_ = -1, uHurt_ = -1;
+    gl::GLint uFogColor_ = -1, uFogRange_ = -1, uEnvFog_ = -1;
     gl::GLuint vao_ = 0, vbo_ = 0;
 };
 

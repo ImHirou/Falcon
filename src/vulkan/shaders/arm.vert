@@ -6,12 +6,17 @@ layout(location = 2) in float aShade;
 layout(std140, set = 0, binding = 0) uniform Block {
     mat4 uProj;
     vec3 uLight;
+    vec3 uFogColor;
+    vec2 uFogRange;
+    vec2 uEnvFog;
 } u;
 layout(location = 0) out vec2 vUv;
 layout(location = 1) out float vShade;
+layout(location = 2) out float vDist;
 void main() {
     gl_Position = u.uProj * vec4(aPos, 1.0);
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
     vUv = aUv;
     vShade = aShade;
+    vDist = length(aPos);
 }

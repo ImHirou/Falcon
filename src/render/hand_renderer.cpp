@@ -136,12 +136,17 @@ layout(location = 0) in vec3 aPos;   // camera space
 layout(location = 1) in vec2 aUv;    // 0..1 on the 64x64 skin
 layout(location = 2) in float aShade;
 uniform mat4 uProj;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+uniform vec2 uEnvFog;
 out vec2 vUv;
 out float vShade;
+out float vDist;
 void main() {
     gl_Position = uProj * vec4(aPos, 1.0);
     vUv = aUv;
     vShade = aShade;
+    vDist = length(aPos);
 }
 )";
 
@@ -149,13 +154,20 @@ constexpr char kArmFragment[] = R"(// vk: arm.frag
 #version 330 core
 in vec2 vUv;
 in float vShade;
+in float vDist;
 uniform sampler2D uSkin;
 uniform vec3 uLight;
 out vec4 frag;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+uniform vec2 uEnvFog;
 void main() {
     vec4 c = texture(uSkin, vUv);
     if (c.a < 0.1) discard;
     frag = vec4(c.rgb * vShade * uLight, 1.0);
+    float fog = max(clamp((vDist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0),
+                    clamp((vDist - uEnvFog.x) / (uEnvFog.y - uEnvFog.x), 0.0, 1.0));
+    frag = vec4(mix(frag.rgb, uFogColor, fog), frag.a);
 }
 )";
 
@@ -198,6 +210,9 @@ HandRenderer::HandRenderer(const ResourceManager& resources, BlockModels& models
     uProj_ = armShader_.uniform("uProj");
     uLight_ = armShader_.uniform("uLight");
     uSkin_ = armShader_.uniform("uSkin");
+    uFogColor_ = armShader_.uniform("uFogColor");
+    uFogRange_ = armShader_.uniform("uFogRange");
+    uEnvFog_ = armShader_.uniform("uEnvFog");
     // The skin: the default Steve (wide arms). The assets hold the other default skins as well.
     Image skin;
     if (const auto bytes = resources.readBytes(ResourceLocation("minecraft", "textures/entity/player/wide/steve.png"))) {
@@ -324,7 +339,7 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
         if (first) {
             model.firstRight = info->transform("firstperson_righthand");
             model.firstLeft = info->transform("firstperson_lefthand");
-            if (!model.firstLeft.present) model.firstLeft = model.firstRight;  // the game's fallback
+            if (!model.firstLeft.present) model.firstLeft = model.firstRight;  // the game's fallback (ItemTransforms.Deserializer)
             model.ground = info->transform("ground");
             model.thirdRight = info->transform("thirdperson_righthand");
             model.thirdLeft = info->transform("thirdperson_lefthand");
@@ -441,6 +456,9 @@ void HandRenderer::drawArm(const HandFrame& frame, float side, float swing, floa
     gl::Uniform3f(uLight_, color[0], color[1], color[2]);
     skin_.bind(0);
     gl::Uniform1i(uSkin_, 0);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, frame.fogColor[0], frame.fogColor[1], frame.fogColor[2]);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, frame.fogRange[0], frame.fogRange[1]);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, frame.envFog[0], frame.envFog[1]);
     gl::BindVertexArray(armVao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, armVbo_);
     gl::BufferData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(out.size() * sizeof(ArmVertex)), out.data(), gl::STREAM_DRAW);
@@ -457,13 +475,15 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
     const float swayY = frame.yaw - (yBobO_ + (yBob_ - yBobO_) * static_cast<float>(frame.partialTick));
     const HeldModel& model = modelFor(stack);
     const float side = (frame.rightHanded ? 1.0f : -1.0f) * (other ? -1.0f : 1.0f);
-    // The item's model comes nearer for the offhand (FIRST_PERSON_LEFT_HAND / RIGHT_HAND are the other way round from the main hand's).
-    const DisplayTransform& transform = other == frame.rightHanded ? model.firstLeft : model.firstRight;
-    // ItemTransform.apply's left-hand fix (the x shift and the y and z rotations negated) belongs to the left-hand context, which is the
-    // main hand of a left-handed player and the offhand of a right-handed one. It was applied the other way round, which turned every
-    // held item the wrong way: item/handheld's firstperson_lefthand with the fix gives the right hand's own lean, mirrored to the other
-    // side of the screen, as the game shows it.
-    const bool mirror = other == frame.rightHanded;
+    // Which arm the item is in, and so which display context the game uses: FirstPersonHandsAndItems.extractRenderState
+    // picks FIRST_PERSON_RIGHT_HAND for the main arm of a right-handed player and FIRST_PERSON_LEFT_HAND otherwise (the
+    // off hand gets the opposite), and ItemStackRenderState$LayerRenderState.applyTransform calls
+    // ItemTransform.apply(displayContext.leftHand(), pose). So the left-hand context is the main arm of a left-handed
+    // player and the off arm of a right-handed one: it chooses firstperson_lefthand and the left-hand mirror together
+    // (translation x and rotations y and z negated, as ItemTransform.apply does). Getting the two out of step is what
+    // drew the left-hand sword tilted away from the right-hand one.
+    const bool leftHand = other == frame.rightHanded;
+    const DisplayTransform& transform = leftHand ? model.firstLeft : model.firstRight;
 
     if (frame.preserveDepth) {
         gl::DepthRange(0.0, 0.005);  // keep the hand in front of the world without wiping depthtex0
@@ -508,7 +528,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
         eat = eat * translate(power * 0.6 * s, power * -0.5, 0.0) * rotY(s * power * 90.0) * rotX(power * 10.0) * rotZ(s * power * 30.0);
         pose = rotX(swayX * 0.1) * rotY(swayY * 0.1) * eat * translate(s * 0.56, -0.52 + static_cast<double>(equip) * -0.6, -0.72);
     }
-    pose = pose * applyTransform(transform, mirror) * translate(-0.5, -0.5, -0.5);
+    pose = pose * applyTransform(transform, leftHand) * translate(-0.5, -0.5, -0.5);
 
     const float aspect = static_cast<float>(frame.width) / static_cast<float>(std::max(1, frame.height));
     const Matrix4f mvp = perspective(70.0f, aspect, 0.05f, 128.0f) * frame.bob * pose.toFloat();

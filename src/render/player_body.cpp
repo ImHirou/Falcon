@@ -89,6 +89,9 @@ std::unique_ptr<PlayerBodyRenderer> PlayerBodyRenderer::create(const ResourceMan
     out->uLight_ = out->shader_.uniform("uLight");
     out->uSkin_ = out->shader_.uniform("uSkin");
     out->uTint_ = out->shader_.uniform("uTint");
+    out->uFogColor_ = out->shader_.uniform("uFogColor");
+    out->uFogRange_ = out->shader_.uniform("uFogRange");
+    out->uEnvFog_ = out->shader_.uniform("uEnvFog");
     gl::GenVertexArrays(1, &out->vao_);
     gl::GenBuffers(1, &out->vbo_);
     gl::BindVertexArray(out->vao_);
@@ -385,6 +388,9 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
     gl::Uniform3f(uLight_, pose.light[0], pose.light[1], pose.light[2]);
     gl::Uniform1i(uSkin_, 0);
     gl::Uniform1f(uHurt_, pose.hurt);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, 0.0f, 0.0f, 0.0f);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, 1.0e9f, 1.0e9f);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, 1.0e9f, 1.0e9f);
     gl::BindVertexArray(vao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
     const auto draw = [&](const std::vector<Vertex>& list, const Texture2D& texture, float r, float g, float b) {

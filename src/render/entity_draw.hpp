@@ -20,12 +20,17 @@ layout(location = 0) in vec3 aPos;   // relative to the camera
 layout(location = 1) in vec2 aUv;    // 0..1 on the 64x64 skin
 layout(location = 2) in float aShade;
 uniform mat4 uProj;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+uniform vec2 uEnvFog;
 out vec2 vUv;
 out float vShade;
+out float vDist;
 void main() {
     gl_Position = uProj * vec4(aPos, 1.0);
     vUv = aUv;
     vShade = aShade;
+    vDist = length(aPos);
 }
 )";
 
@@ -33,17 +38,28 @@ inline constexpr char kFragment[] = R"(// vk: entity.frag
 #version 330 core
 in vec2 vUv;
 in float vShade;
+in float vDist;
 uniform sampler2D uSkin;
 uniform vec3 uLight;
 uniform vec3 uTint;
 uniform float uHurt;  // 1 while the red flash of a hit shows (the game mixes 30% red into what is lit, before the light map)
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+uniform vec2 uEnvFog;
 out vec4 frag;
 void main() {
     vec4 c = texture(uSkin, vUv);
     if (c.a < 0.1) discard;
     vec3 lit = c.rgb * uTint * vShade;
     lit = mix(vec3(1.0, 0.0, 0.0), lit, 1.0 - 0.3 * uHurt);
-    frag = vec4(lit * uLight, 1.0);
+    float fog = 0.0;
+    float span1 = uFogRange.y - uFogRange.x;
+    float span2 = uEnvFog.y - uEnvFog.x;
+    if (span1 > 0.0)
+        fog = max(fog, clamp((vDist - uFogRange.x) / span1, 0.0, 1.0));
+    if (span2 > 0.0)
+        fog = max(fog, clamp((vDist - uEnvFog.x) / span2, 0.0, 1.0));
+    frag = vec4(mix(lit * uLight, uFogColor, fog), 1.0);
 }
 )";
 

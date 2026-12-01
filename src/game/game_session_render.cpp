@@ -45,6 +45,8 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
     const Matrix4f viewProj = renderer_.viewProjection();
     const double maxDist = static_cast<double>(renderDistance()) * 16.0;
     const double maxDistSq = maxDist * maxDist;
+    const auto envFog = renderer_.envFog();
+    const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
     for (const Mob& m : mobSim_->mobs()) {
         if (m.dead() || !MobRenderer::supports(m.species->id)) continue;
         const int cx = chunkOf(static_cast<int>(std::floor(m.x)));
@@ -68,7 +70,18 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
         int sky = 15, block = 0;
         renderer_.lightAtWithCarried(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1] + 1.0)), static_cast<int>(std::floor(pose.position[2])), sky, block);
         pose.light = entityLightColor(sky, block, static_cast<float>(services_.options.gamma));
-        mobs_->render(viewProj, camPos, m.species->id, pose);
+        const Block mobBlock = renderer_.level().block(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])));
+        const bool mobInWater = registry_->state(mobBlock).has(kStateWater);
+        std::array<float, 2> mobFogRange;
+        std::array<float, 3> mobFogColor;
+        if (mobInWater) {
+            mobFogRange = renderer_.waterFogRange();
+            mobFogColor = renderer_.waterFogColor();
+        } else {
+            mobFogRange = {fogEnd * 0.6f, fogEnd};
+            mobFogColor = {0.0f, 0.0f, 0.0f};
+        }
+        mobs_->render(viewProj, camPos, m.species->id, pose, mobFogColor, mobFogRange, envFog);
     }
     std::vector<ItemEntity> fireballs;  // (a fireball is drawn as the item of the fire charge, a sprite: the game has a model of its own)
     for (const Projectile& p : mobSim_->projectiles()) {
@@ -86,8 +99,19 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
             int sky = 15, block = 0;
             renderer_.lightAtWithCarried(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])), sky, block);
             pose.light = entityLightColor(sky, block, static_cast<float>(services_.options.gamma));
+            const Block arrowBlock = renderer_.level().block(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])));
+            const bool arrowInWater = registry_->state(arrowBlock).has(kStateWater);
+            std::array<float, 2> arrowFogRange;
+            std::array<float, 3> arrowFogColor;
+            if (arrowInWater) {
+                arrowFogRange = renderer_.waterFogRange();
+                arrowFogColor = renderer_.waterFogColor();
+            } else {
+                arrowFogRange = {fogEnd * 0.6f, fogEnd};
+                arrowFogColor = {0.0f, 0.0f, 0.0f};
+            }
             if (p.stuck > 0) pose.bodyYaw = pose.headPitch = 0.0f;  // (an arrow in a block keeps where it was pointing: the velocity is gone, so it stands up; hide that)
-            if (p.stuck == 0) mobs_->render(viewProj, camPos, "arrow", pose);
+            if (p.stuck == 0) mobs_->render(viewProj, camPos, "arrow", pose, arrowFogColor, arrowFogRange, envFog);
         } else {
             const auto charge = itemRegistry().find("fire_charge");
             if (!charge) continue;
@@ -238,8 +262,18 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
             frame.useDuration = useDuration_;
             frame.useRemaining = static_cast<float>(useTicksLeft_) - static_cast<float>(partialTick_) + 1.0f;
         }
-        hand_.render(renderer_, frame);
-        // The offhand item, in the other hand at the left of the screen (ItemInHandRenderer.renderHandsWithItems draws both hands).
+        const auto envFog = renderer_.envFog();
+        const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
+        const bool handEyesInWater = player_.isUnderWater();
+        if (handEyesInWater) {
+            frame.fogRange = renderer_.waterFogRange();
+            frame.fogColor = renderer_.waterFogColor();
+        } else {
+            frame.fogRange = {fogEnd * 0.6f, fogEnd};
+            frame.fogColor = {0.0f, 0.0f, 0.0f};
+        }
+        frame.envFog = envFog;
+        hand_.render(renderer_, frame);        // The offhand item, in the other hand at the left of the screen (ItemInHandRenderer.renderHandsWithItems draws both hands).
         if (!inventory_.offhand().isEmpty()) hand_.render(renderer_, frame, &inventory_.offhand());
     }
     renderer_.endFrame();

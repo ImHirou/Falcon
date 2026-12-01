@@ -139,6 +139,9 @@ public:
         envFogStart_ = start;
         envFogEnd_ = end;
     }
+    [[nodiscard]] std::array<float, 2> envFog() const { return {envFogStart_, envFogEnd_}; }
+    [[nodiscard]] std::array<float, 3> waterFogColor() const { return waterFogColor_; }
+    [[nodiscard]] std::array<float, 2> waterFogRange() const { return {waterFogStart_, waterFogEnd_}; }
     // The Brightness option (0..1) that lifts the dark end of the light map.
     void setBrightness(float brightness) { brightness_ = brightness; }
     // The sky of this moment (world/day_cycle.hpp): its colours, the sun, the moon, the stars, and how much of the sky's light the night takes away. Call every frame.

@@ -656,7 +656,11 @@ void GameSession::renderTestMobs(const std::array<double, 3>& camPos) {
         mob.walkPosition = static_cast<float>(playerAgeTicks_ + partialTick_) * 0.6f;
         mob.walkSpeed = 0.8f;
         mob.ageTicks = playerAgeTicks_ + partialTick_;
-        mobs_->render(renderer_.viewProjection(), camPos, type, mob);
+        const auto envFog = renderer_.envFog();
+        const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
+        const std::array<float, 2> fogRange = {fogEnd * 0.6f, fogEnd};
+        const std::array<float, 3> fogColor = {0.0f, 0.0f, 0.0f};
+        mobs_->render(renderer_.viewProjection(), camPos, type, mob, fogColor, fogRange, envFog);
         x += 1.6;
     }
 }
@@ -1017,7 +1021,20 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
             int mobSky = 15, mobBlock = 0;
             renderer_.lightAtWithCarried(static_cast<int>(std::floor(mob.position[0])), static_cast<int>(std::floor(mob.position[1] + 1.0)), static_cast<int>(std::floor(mob.position[2])), mobSky, mobBlock);
             mob.light = entityLightColor(mobSky, mobBlock, static_cast<float>(services_.options.gamma));
-            mobs_->render(renderer_.viewProjection(), camPos, *type, mob);
+            const Block remoteMobBlock = renderer_.level().block(static_cast<int>(std::floor(mob.position[0])), static_cast<int>(std::floor(mob.position[1])), static_cast<int>(std::floor(mob.position[2])));
+            const bool remoteMobInWater = registry_->state(remoteMobBlock).has(kStateWater);
+            const auto envFog = renderer_.envFog();
+            const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
+            std::array<float, 2> fogRange;
+            std::array<float, 3> fogColor;
+            if (remoteMobInWater) {
+                fogRange = renderer_.waterFogRange();
+                fogColor = renderer_.waterFogColor();
+            } else {
+                fogRange = {fogEnd * 0.6f, fogEnd};
+                fogColor = {0.0f, 0.0f, 0.0f};
+            }
+            mobs_->render(renderer_.viewProjection(), camPos, *type, mob, fogColor, fogRange, envFog);
             continue;
         }
         // Who is not seen: the invisible (the flag of entity data 0) and, unless this player is one too, spectators.

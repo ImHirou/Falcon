@@ -38,6 +38,10 @@ struct HandFrame {
     int block = 0;
     float brightness = 0.5f;  // the Brightness option
     Matrix4f bob = Matrix4f::identity();  // view bobbing (identity when off)
+    // The fog of the medium the eyes are in (water): colour, render-distance range, and environment range. Zero start/end means no fog.
+    std::array<float, 3> fogColor = {0.0f, 0.0f, 0.0f};
+    std::array<float, 2> fogRange = {1.0e9f, 1.0e9f};
+    std::array<float, 2> envFog = {1.0e9f, 1.0e9f};
     // An item being eaten or drunk (ItemUseAnimation EAT / DRINK): the hand brings it to the mouth. useDuration is the whole use in ticks (0: not being used) and useRemaining
     // the ticks left, counted as the game does: ticks left - the part of this tick + 1.
     int useDuration = 0;
@@ -104,6 +108,7 @@ public:
 private:
     ShaderProgram armShader_;
     gl::GLint uProj_ = -1, uLight_ = -1, uSkin_ = -1;
+    gl::GLint uFogColor_ = -1, uFogRange_ = -1, uEnvFog_ = -1;
     gl::GLuint armVao_ = 0, armVbo_ = 0;
     std::unordered_map<std::string, HeldModel> heldModels_;
 

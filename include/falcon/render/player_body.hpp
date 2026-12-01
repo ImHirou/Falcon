@@ -116,6 +116,7 @@ private:
     Texture2D skin_;
     ShaderProgram shader_;
     gl::GLint uProj_ = -1, uLight_ = -1, uSkin_ = -1, uTint_ = -1;
+    gl::GLint uFogColor_ = -1, uFogRange_ = -1, uEnvFog_ = -1;
     gl::GLuint vao_ = 0, vbo_ = 0;
 };
 
