@@ -449,7 +449,8 @@ layout(location = 1) in vec2 vaUV0;
 layout(location = 2) in vec4 vaColor;
 layout(location = 3) in vec2 vaUV2;
 layout(location = 5) in float falconFace;   // 1 + the face, as the light attribute's third byte
-layout(location = 6) in float falconMat;    // 0: default, 1: water, 2: leaves
+layout(location = 6) in float falconMat;    // (the mesh's material byte, kept for the layout)
+layout(location = 7) in float falconBlockId;  // the block's mc_Entity id, from block.properties
 
 // gl_TextureMatrix is an array of four in the fixed pipeline: the atlas is already in the
 // coordinates the quads carry, so each of them is the identity.
@@ -484,10 +485,9 @@ vec4 falconFaceTangent() {
     int f = int(falconFace * 255.0 + 0.5) - 1;
     return (f >= 0 && f < 2) ? vec4(0.0, 0.0, 1.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
 }
-float falconEntityId() {
-    int m = int(falconMat + 0.5);
-    return m == 1 ? 32000.0 : (m == 2 ? 10009.0 : 0.0);
-}
+// The id the pack gives this block in its block.properties: what its shaders test to wave leaves,
+// to know water and glass and to pick a material of their own (0: the pack names no id for it).
+float falconEntityId() { return falconBlockId; }
 
 #define gl_Vertex vec4(vaPosition.xyz * (1.0 / 1024.0) + chunkOffset, 1.0)
 #define gl_Color vaColor
@@ -607,7 +607,7 @@ std::string stripAttributeDeclaration(std::string source, const std::string& nam
 std::string irisProgramSource(const IrisProgram& program, bool vertex) {
     std::string body = vertex ? program.vertexSource : program.fragmentSource;
     if (vertex) {
-        for (const char* name : {"mc_Entity", "mc_midTexCoord", "at_tangent", "vaPosition", "vaUV0", "vaColor", "vaUV2"}) {
+        for (const char* name : {"mc_Entity", "mc_midTexCoord", "at_tangent", "vaPosition", "vaUV0", "vaColor", "vaUV2", "falconBlockId"}) {
             body = stripAttributeDeclaration(body, name);
         }
     }

@@ -10,7 +10,7 @@
 
 namespace falcon {
 
-// One corner of a quad, 20 bytes:
+// One corner of a quad, 22 bytes:
 //   x, y, z  where it is inside its section, in 1/1024 of a block (a section is 0..16384)
 //   layer    which layer of the block texture array to draw
 //   u, v     where in that picture, in 1/1024 of a repeat (a quad covering several blocks runs past 1)
@@ -22,8 +22,12 @@ struct MeshVertex {
     std::int16_t u, v;
     std::uint8_t r, g, b, shade;
     std::uint8_t sky, block, face, unused1;  // face: 1 + the Face the quad lies square to (0: not known)
+    // The mc_Entity id the pack gives this block in its block.properties (0: none), which is what
+    // its shaders wave leaves and shade materials by. It sits after the face so the layout the
+    // game's own shader reads stays as it was.
+    std::uint16_t entityId;
 };
-static_assert(sizeof(MeshVertex) == 20);
+static_assert(sizeof(MeshVertex) == 22);
 inline constexpr int kMeshScale = 1024;
 
 // Which faces of a section can see each other through it, for occlusion culling. The six faces are numbered west (-x), east (+x), down (-y),

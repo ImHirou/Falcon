@@ -12,6 +12,7 @@
 #include "falcon/gfx/gui_renderer.hpp"
 #include "falcon/gfx/panorama_renderer.hpp"
 #include "falcon/gfx/shader_pipeline.hpp"
+#include "falcon/shaderpacks/iris_blocks.hpp"
 #include "falcon/shaderpacks/iris_programs.hpp"
 #include "falcon/shaderpacks/iris_uniforms.hpp"
 #include "falcon/gfx/texture_manager.hpp"
@@ -467,6 +468,8 @@ int Client::run() {
     ShaderPipeline shaderPipeline;
     const auto applyShaderPack = [&] {
         const std::string& id = gameOptions.shaderPack;
+        // (until a pack that names its own block ids is loaded: every block is 0)
+        installIrisBlockIds(nullptr);
         if (id.empty()) {
             shaderPipeline.clear();
             return;
@@ -490,6 +493,7 @@ int Client::run() {
             if (shaderPipeline.setIrisPrograms(readIrisPrograms(shaderPacks, *pack), pack->name, error)) {
                 shaderPipeline.setIrisTextures(readIrisTextures(shaderPacks, *pack));
                 shaderPipeline.setIrisComputedValues(readIrisComputedValues(shaderPacks, *pack));
+                installIrisBlockIds(readIrisBlockIds(shaderPacks, *pack));
                 if (!error.empty()) falcon::log::line("shaders: '%s': %s\n", pack->name.c_str(), error.c_str());
                 return;
             }

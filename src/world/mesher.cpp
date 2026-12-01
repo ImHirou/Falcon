@@ -1,5 +1,7 @@
 #include "falcon/world/mesher.hpp"
 
+#include "falcon/shaderpacks/iris_blocks.hpp"
+
 #include "falcon/world/block_position.hpp"
 
 #include <algorithm>
@@ -124,7 +126,7 @@ void naturalUv(int face, double x, double y, double z, double& u, double& v) {
 
 std::int16_t q(double v) { return static_cast<std::int16_t>(std::lround(v * kMeshScale)); }
 
-MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0, std::uint8_t mat = 0) {  // sky and blockLight 0..255
+MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0, std::uint16_t entityId = 0) {  // sky and blockLight 0..255
     MeshVertex m{};
     m.x = q(x);
     m.y = q(y);
@@ -138,7 +140,8 @@ MeshVertex makeVertex(double x, double y, double z, int layer, double u, double 
     m.shade = static_cast<std::uint8_t>(std::lround(std::clamp(shade, 0.0f, 1.0f) * 255.0f));
     m.sky = static_cast<std::uint8_t>(std::clamp(sky, 0, 255));
     m.block = static_cast<std::uint8_t>(std::clamp(blockLight, 0, 255));
-    m.unused1 = mat;
+    m.unused1 = 0;
+    m.entityId = entityId;
     return m;
 }
 
@@ -178,6 +181,15 @@ struct LegacyRandom {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
+
+// A face of the cube pass as the greedy merge compares it: how it looks (light, picture, colour,
+// way of drawing) and the id its block has in the pack. Two blocks that look alike but carry
+// different ids (leaves and a plain block of the same picture) must not merge into one quad.
+struct MaskValue {
+    std::uint64_t look = 0;
+    std::uint64_t entityId = 0;
+    bool operator==(const MaskValue&) const = default;
+};
 
 struct Mesher {
     const BlockRenderProvider& models;
@@ -286,13 +298,13 @@ struct Mesher {
     // ---- greedy cube faces ----
     // A mask value: 1 | ao << 1 (3 bits) | sky sum << 4 (6 bits) | block sum << 10 (6 bits) | layer << 16 | colour << 32 | render type << 56
     void cubeFaces() {
-        thread_local std::array<std::uint64_t, 256> mask;
+        thread_local std::array<MaskValue, 256> mask;
         for (int face = 0; face < kFaceCount; ++face) {
             const FaceSetup& f = kFaces[face];
             const int* step = kStep[face];
             for (int slice = 0; slice < 16; ++slice) {
                 bool any = false;
-                mask.fill(0);
+                mask.fill({});
                 for (int b = 0; b < 16; ++b) {
                     for (int a = 0; a < 16; ++a) {
                         int p[3] = {0, 0, 0};
@@ -326,15 +338,19 @@ struct Mesher {
                         }
                         // Fast leaves: draw the same leaf texture solid (Opaque) instead of see-through (Cutout).
                         const RenderType rt = (!cutoutLeaves && s->leaves) ? RenderType::Opaque : s->type;
-                        const std::uint64_t texture = (static_cast<std::uint64_t>(s->faceLayer[static_cast<std::size_t>(face)]) << 16) |
-                                                      (static_cast<std::uint64_t>(rgb) << 32) | (static_cast<std::uint64_t>(rt) << 56) |
-                                                      (static_cast<std::uint64_t>(s->leaves ? 1 : 0) << 58);
+                        const std::uint64_t look = (static_cast<std::uint64_t>(s->faceLayer[static_cast<std::size_t>(face)]) << 16) |
+                                                   (static_cast<std::uint64_t>(rgb) << 32) | (static_cast<std::uint64_t>(rt) << 56) |
+                                                   (static_cast<std::uint64_t>(s->leaves ? 1 : 0) << 58);
+                        // The id the pack gives this block (block.properties): blocks that look
+                        // alike but carry different ids are drawn apart, never merged.
+                        const std::uint16_t id = ids == nullptr ? 0 : ids->of(padded.at(p[0], p[1], p[2]));
                         if (flat) {
-                            mask[static_cast<std::size_t>(b * 16 + a)] = 1ULL | (static_cast<std::uint64_t>(c[0].ao) << 1) | (static_cast<std::uint64_t>(c[0].sky) << 4) |
-                                                                         (static_cast<std::uint64_t>(c[0].block) << 10) | texture;
+                            mask[static_cast<std::size_t>(b * 16 + a)] =
+                                MaskValue{1ULL | (static_cast<std::uint64_t>(c[0].ao) << 1) | (static_cast<std::uint64_t>(c[0].sky) << 4) |
+                                              (static_cast<std::uint64_t>(c[0].block) << 10) | look, id};
                             any = true;
                         } else {
-                            emitCube(face, f, slice, a, b, 1, 1, 1ULL | texture, c);
+                            emitCube(face, f, slice, a, b, 1, 1, MaskValue{1ULL | look, id}, c);
                         }
                     }
                 }
@@ -343,11 +359,11 @@ struct Mesher {
         }
     }
 
-    void greedy(std::array<std::uint64_t, 256>& mask, int face, const FaceSetup& f, int slice) {
+    void greedy(std::array<MaskValue, 256>& mask, int face, const FaceSetup& f, int slice) {
         for (int b = 0; b < 16; ++b) {
             for (int a = 0; a < 16;) {
-                const std::uint64_t value = mask[static_cast<std::size_t>(b * 16 + a)];
-                if (value == 0) {
+                const MaskValue value = mask[static_cast<std::size_t>(b * 16 + a)];
+                if (value.look == 0) {
                     ++a;
                     continue;
                 }
@@ -365,12 +381,12 @@ struct Mesher {
                     if (!rowMatches) break;
                 }
                 for (int dy = 0; dy < h; ++dy) {
-                    for (int dx = 0; dx < w; ++dx) mask[static_cast<std::size_t>((b + dy) * 16 + a + dx)] = 0;
+                    for (int dx = 0; dx < w; ++dx) mask[static_cast<std::size_t>((b + dy) * 16 + a + dx)] = {};
                 }
                 Corner merged;
-                merged.ao = static_cast<int>((value >> 1) & 7);
-                merged.sky = static_cast<int>((value >> 4) & 63);
-                merged.block = static_cast<int>((value >> 10) & 63);
+                merged.ao = static_cast<int>((value.look >> 1) & 7);
+                merged.sky = static_cast<int>((value.look >> 4) & 63);
+                merged.block = static_cast<int>((value.look >> 10) & 63);
                 const Corner corners[4] = {merged, merged, merged, merged};
                 emitCube(face, f, slice, a, b, w, h, value, corners);
                 a += w;
@@ -378,11 +394,11 @@ struct Mesher {
         }
     }
 
-    void emitCube(int face, const FaceSetup& f, int slice, int a0, int b0, int w, int h, std::uint64_t value, const Corner (&corners)[4]) {
-        const int layer = static_cast<int>((value >> 16) & 0xFFFF);
-        const std::uint32_t rgb = static_cast<std::uint32_t>((value >> 32) & 0xFFFFFF);
-        const auto type = static_cast<RenderType>((value >> 56) & 3);
-        const std::uint8_t mat = ((value >> 58) & 1) ? 2 : 0;
+    void emitCube(int face, const FaceSetup& f, int slice, int a0, int b0, int w, int h, MaskValue value, const Corner (&corners)[4]) {
+        const int layer = static_cast<int>((value.look >> 16) & 0xFFFF);
+        const std::uint32_t rgb = static_cast<std::uint32_t>((value.look >> 32) & 0xFFFFFF);
+        const auto type = static_cast<RenderType>((value.look >> 56) & 3);
+        const auto id = static_cast<std::uint16_t>(value.entityId);
         int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
         lo[f.n] = hi[f.n] = f.normal > 0 ? slice + 1 : slice;
         lo[f.a] = a0;
@@ -402,7 +418,7 @@ struct Mesher {
             double u = 0, v = 0;
             naturalUv(face, x, y, z, u, v);
             const Corner& c = corners[i];
-            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4, mat));
+            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4, id));
         }
         tagQuad(mesh, type, face);
     }
@@ -428,6 +444,7 @@ struct Mesher {
 
     void model(const StateRender& s, Block block, int x, int y, int z) {
         const int wx = ox + x, wy = oy + y, wz = oz + z;
+        const std::uint16_t id = ids == nullptr ? 0 : ids->of(block);
         LegacyRandom random;
         bool seeded = false;
         double dx = 0, dz = 0;
@@ -518,7 +535,7 @@ struct Mesher {
                         out.push_back(makeVertex(x + quad.pos[static_cast<std::size_t>(i)][0] + dx, y + quad.pos[static_cast<std::size_t>(i)][1],
                                                  z + quad.pos[static_cast<std::size_t>(i)][2] + dz, quad.layer, quad.uv[static_cast<std::size_t>(i)][0],
                                                  quad.uv[static_cast<std::size_t>(i)][1], rgb, shade, static_cast<int>(std::lround(sky * 17.0 / 4.0)),
-                                                 static_cast<int>(std::lround(blk * 17.0 / 4.0))));
+                                                 static_cast<int>(std::lround(blk * 17.0 / 4.0)), id));
                     }
                 } else {
                     int sky255 = 255, block255 = 0;
@@ -526,7 +543,7 @@ struct Mesher {
                     for (int i = 0; i < 4; ++i) {
                         out.push_back(makeVertex(x + quad.pos[static_cast<std::size_t>(i)][0] + dx, y + quad.pos[static_cast<std::size_t>(i)][1],
                                                  z + quad.pos[static_cast<std::size_t>(i)][2] + dz, quad.layer, quad.uv[static_cast<std::size_t>(i)][0],
-                                                 quad.uv[static_cast<std::size_t>(i)][1], rgb, faceSh, sky255, block255));
+                                                 quad.uv[static_cast<std::size_t>(i)][1], rgb, faceSh, sky255, block255, id));
                     }
                 }
                 tagQuad(mesh, qrt, quad.axial ? quad.face : kAnyFacing);
@@ -572,8 +589,9 @@ struct Mesher {
         return weight > 0 ? sum / weight : 0.0;
     }
 
-    void fluid(const StateRender& fluidState, Block /*block*/, int x, int y, int z) {
+    void fluid(const StateRender& fluidState, Block block, int x, int y, int z) {
         const bool lava = fluidState.isLava;
+        const std::uint16_t id = ids == nullptr ? 0 : ids->of(block);
         const std::uint32_t rgb = fluidState.fluidTint >= 0 ? tint(fluidState, x, z) : 0xFFFFFF;
         int sky255 = 255, block255 = 0;
         flatLight(x, y, z, kUp, sky255, block255);
@@ -599,7 +617,7 @@ struct Mesher {
                     u = (face == kEast) ? 16 - pz : (face == kWest) ? pz : (face == kNorth) ? 16 - px : px;
                     v = sel[1] ? 1.0 - heights[i] : 1.0;
                 }
-                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255, fluidState.isLava ? 0 : 1));
+                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255, id));
             }
             if (reversed) std::swap(out[first + 1], out[first + 3]);  // the same quad seen from the other side
             tagQuad(mesh, fluidState.type, kAnyFacing);  // (the tops are not flat: the corners have their own heights)
@@ -627,6 +645,8 @@ struct Mesher {
             quad(face, sideH, fluidState.fluidFlow);
         }
     }
+    // The pack's mc_Entity ids (null: none): set for the section being built.
+    const IrisBlockIds* ids = nullptr;
 };
 
 
@@ -699,7 +719,9 @@ SectionMesh meshSection(const SectionNeighborhood& around, const BlockRenderProv
     fillLight(around, originY, padded);
     mesh.visibility = computeVisibility(padded);
 
+    const std::shared_ptr<const IrisBlockIds> blockIds = currentIrisBlockIds();
     Mesher m{models, registry, padded, mesh, originX, originY, originZ, {}, nullptr, {}, false};
+    m.ids = blockIds.get();
     m.biomes = around.biomes.data();
     m.smooth = smoothLighting;
     m.cutoutLeaves = cutoutLeaves;

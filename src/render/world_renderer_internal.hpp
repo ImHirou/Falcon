@@ -33,6 +33,9 @@ inline void bindVertexLayout() {
     gl::VertexAttribPointer(5, 1, gl::UNSIGNED_BYTE, 1, sizeof(MeshVertex), reinterpret_cast<const void*>(18));
     gl::EnableVertexAttribArray(6);
     gl::VertexAttribPointer(6, 1, gl::UNSIGNED_BYTE, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(19));
+    // The block's mc_Entity id (an unsigned short, not normalised: the ids run to 65535).
+    gl::EnableVertexAttribArray(7);
+    gl::VertexAttribPointer(7, 1, gl::UNSIGNED_SHORT, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(20));
 }
 
 

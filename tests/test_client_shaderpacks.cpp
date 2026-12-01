@@ -3,6 +3,7 @@
 
 #include "falcon/gfx/glsl_preprocessor.hpp"
 #include "falcon/gfx/iris_pipeline.hpp"
+#include "falcon/shaderpacks/iris_blocks.hpp"
 #include "falcon/shaderpacks/iris_programs.hpp"
 #include "falcon/shaderpacks/iris_uniforms.hpp"
 #include "falcon/shaderpacks/shader_packs.hpp"
@@ -151,6 +152,47 @@ void test_iris_computed_values() {
             CHECK(std::fabs(now[0] - 0.25) < 1e-9);         // (half)
             CHECK(std::fabs(now[1] - 0.375) < 1e-9);        // (the 1.18 branch, not the 99)
             CHECK(std::fabs(now[2] - 0.70710678118) < 1e-6);  // (sin of the timeAngle)
+        }
+    }
+    std::filesystem::remove_all(folder, ec);
+}
+
+// The ids a pack gives its blocks in shaders/block.properties: the number its shaders read as
+// mc_Entity, which is how they know a leaf, water, glass or a material of their own.
+void test_iris_block_ids() {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "falcon_iris_blocks_test";
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
+    std::filesystem::create_directories(folder / "Ids" / "shaders", ec);
+    {
+        std::ofstream out(folder / "Ids" / "shaders" / "block.properties", std::ios::binary);
+        out << "# a comment\n"
+               "block.3=minecraft:stone minecraft:gravel\n"
+               "block.10009=dirt[axis=y]\n"
+               "entity.1=minecraft:zombie\n"
+               "block.0=bedrock\n"
+               "block.7= \\\n"
+               "   minecraft:sand\n";  // (a wrapped entry, as BSL writes its longer ones)
+    }
+
+    falcon::ShaderPacks packs(folder);
+    const falcon::ShaderPackInfo* pack = packs.find("Ids");
+    CHECK(pack != nullptr);
+    if (pack != nullptr) {
+        const std::shared_ptr<const falcon::IrisBlockIds> ids = falcon::readIrisBlockIds(packs, *pack);
+        CHECK(ids != nullptr);
+        if (ids != nullptr) {
+            const falcon::BlockRegistry& registry = falcon::blockRegistry();
+            const auto stone = registry.find("stone");
+            const auto gravel = registry.find("gravel");
+            const auto dirt = registry.find("dirt");
+            const auto bedrock = registry.find("bedrock");
+            const auto sand = registry.find("sand");
+            CHECK(stone.has_value() && ids->of(*stone) == 3);
+            CHECK(gravel.has_value() && ids->of(*gravel) == 3);
+            CHECK(dirt.has_value() && ids->of(*dirt) == 10009);  // (a state's properties are dropped: the id is the block's)
+            CHECK(bedrock.has_value() && ids->of(*bedrock) == 0);  // (0 is "no id": the entry names nothing)
+            CHECK(sand.has_value() && ids->of(*sand) == 7);        // (the names on the line a '\\' wraps onto belong to it)
         }
     }
     std::filesystem::remove_all(folder, ec);

@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <array>
+#include "falcon/shaderpacks/iris_blocks.hpp"
+
 #include "falcon/game/mod_content_apply.hpp"
 
 #include <chrono>
@@ -76,6 +78,8 @@ std::shared_ptr<const BlockRegistry> loadRegistry(const ScreenServices& services
             falcon::log::line("mods: %zu block(s) added\n", extra.size());
         }
     }
+    // The shader pack's block ids name blocks: they can be looked up now that the game has them.
+    resolveInstalledIrisBlockIds();
     return registry;
 }
 
