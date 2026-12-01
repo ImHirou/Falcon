@@ -139,6 +139,12 @@ Block blockStateForPlacement(const PlacementContext& context) {
         set("hanging", clicked == kDown ? "true" : "false");
         return state;
     }
+    if (endsWith(name, "_bed") && hasProperty(type, "part")) {  // BedBlock: the foot is put down facing the player, the head beside it (GameSession places both)
+        set("facing", kFaceName[player]);
+        set("part", "foot");
+        if (hasProperty(type, "occupied")) set("occupied", "false");
+        return state;
+    }
     if (hasProperty(type, "facing")) {
         if (hasValue(type, "facing", "up")) {  // pistons, dispensers, droppers, observers, barrels: the face is toward the player
             set("facing", kFaceName[opposite(lookingFace(context.yaw, context.pitch))]);

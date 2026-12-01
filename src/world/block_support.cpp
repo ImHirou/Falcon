@@ -62,6 +62,7 @@ std::shared_ptr<const BlockSupport> BlockSupport::loadFromGameData(const fs::pat
     const std::size_t n = registry.blocks().size();
     out->soil_.assign(n, Soil::None);
     out->halfProperty_.assign(n, 0);
+    out->partProperty_.assign(n, 0);
     out->torchKind_.assign(n, 0);
 
     // The class chain of each block: {"name":"minecraft:tall_grass","class":["DoublePlantBlock","VegetationBlock","Block"], ...
@@ -95,6 +96,7 @@ std::shared_ptr<const BlockSupport> BlockSupport::loadFromGameData(const fs::pat
         if (blockName.size() >= 5 && blockName.compare(blockName.size() - 5, 5, "torch") == 0) out->torchKind_[i] = blockName.find("wall_torch") != std::string::npos ? 2 : 1;
         for (const BlockProperty& p : registry.blocks()[i].properties) {
             if (p.name == "half" && std::find(p.values.begin(), p.values.end(), "lower") != p.values.end()) out->halfProperty_[i] = 1;
+            if (p.name == "part" && std::find(p.values.begin(), p.values.end(), "head") != p.values.end()) out->partProperty_[i] = 1;
         }
     }
     const fs::path tagDir = dir / "data" / "minecraft" / "tags" / "block";
@@ -136,6 +138,9 @@ bool BlockSupport::canSurvive(Block block, int x, int y, int z, const Reader& at
         }
         return registry_->state(at(x + dx, y + dy, z + dz)).has(kStateFullCollision);
     }
+    if (partProperty_[index] != 0) {  // BedBlock.canSurvive: a bed rests on a block that can hold it
+        return registry_->state(at(x, y - 1, z)).has(kStateFullCollision);
+    }
     if (soil == Soil::None) return true;
     const std::size_t under = static_cast<std::size_t>(registry_->state(at(x, y - 1, z)).block);
     switch (soil) {
@@ -150,6 +155,18 @@ bool BlockSupport::canSurvive(Block block, int x, int y, int z, const Reader& at
 Block BlockSupport::afterNeighborChange(Block block, int x, int y, int z, const Reader& at) const {
     if (registry_->isAir(block)) return block;
     const std::size_t index = static_cast<std::size_t>(registry_->state(block).block);
+    if (partProperty_[index] != 0) {
+        // BedBlock.updateShape: the head and the foot of a bed stand beside each other, one block along the way the bed faces.
+        const std::string_view facing = registry_->get(block, "facing");
+        const int stepX = facing == "east" ? 1 : facing == "west" ? -1 : 0;
+        const int stepZ = facing == "south" ? 1 : facing == "north" ? -1 : 0;
+        const bool head = registry_->get(block, "part") == "head";
+        const Block other = at(x + (head ? -stepX : stepX), y, z + (head ? -stepZ : stepZ));
+        if (registry_->state(other).block != registry_->state(block).block || registry_->get(other, "part") == registry_->get(block, "part")) {
+            return commonBlocks().air;
+        }
+        return canSurvive(block, x, y, z, at) ? block : commonBlocks().air;
+    }
     if (halfProperty_[index] != 0) {
         // DoublePlantBlock.updateShape / DoorBlock.updateShape: each half needs the other one, of the same block.
         const bool lower = registry_->get(block, "half") == "lower";

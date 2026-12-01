@@ -79,11 +79,20 @@ struct ItemType {
     bool consumeParticles = true;
     int blockIndex = -1;                        // the block this item places (index into BlockRegistry::blocks()), or -1
     std::string useRemainder;                   // item left after using it ("bowl" for stews), empty if none
+    std::string spawnEntity;                    // spawn egg: the entity type id it spawns ("zombie"), empty if not a spawn egg
 
+    // The entity type a spawn egg spawns: the spawn_egg component's entity, or (fallback) the item name with
+    // "_spawn_egg" stripped ("zombie_spawn_egg" -> "zombie"). Empty if this is not a spawn egg.
     [[nodiscard]] float attackDamage() const { return 1.0f + attackDamageBonus; }
     [[nodiscard]] float attackSpeed() const { return 4.0f + attackSpeedBonus; }
     [[nodiscard]] bool isDamageable() const { return maxDamage > 0; }
     [[nodiscard]] bool isBlockItem() const { return blockIndex >= 0; }
+    [[nodiscard]] std::string spawnEntityOrDerived() const {
+        if (!spawnEntity.empty()) return spawnEntity;
+        if (name.size() > 10 && name.compare(name.size() - 10, 10, "_spawn_egg") == 0)
+            return name.substr(0, name.size() - 10);
+        return {};
+    }
 };
 
 // An item a mod added (see jvm/mod_content.hpp).

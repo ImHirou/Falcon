@@ -45,6 +45,7 @@ private:
     const BlockRegistry* registry_ = nullptr;
     std::vector<Soil> soil_;                  // per block index
     std::vector<std::uint8_t> halfProperty_;  // per block index: 1 if it has a half = lower/upper
+    std::vector<std::uint8_t> partProperty_;  // per block index: 1 if it has a part = head/foot (a bed, whose two halves stand beside each other)
     std::vector<std::uint8_t> torchKind_;     // per block index: 1 a torch standing on the block below, 2 a wall torch hanging on the block behind it
     std::vector<std::uint8_t> vegetationTag_, cropsTag_, dryTag_;  // per block index: 1 if the tag holds it
 };

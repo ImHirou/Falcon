@@ -306,8 +306,10 @@ void GameSession::interact(double dt, bool active) {
                 remote_->sendAttack(entity);
                 swingArm();
                 hand_.resetAttackStrength();
+                sinceAttack_ = 0;  // the cooldown starts over on the client too, like the server's answer
             }
-            attack = false;  // (nothing to dig this frame)
+            attack = false;
+            breakCooldown_ = kRepeatDelay;  // one click = one hit, not two
         }
     }
     if (!remote_ && attack && mobSim_ && info_.gameType != 3) {  // a mob under the crosshair, nearer than what is behind it, is hit (not dug at)
@@ -321,6 +323,7 @@ void GameSession::interact(double dt, bool active) {
                 sinceAttack_ = 0;
             }
             attack = false;
+            breakCooldown_ = kRepeatDelay;  // one click = one hit, not two
         }
     }
     digHeld_ = pressed;
@@ -458,10 +461,52 @@ void GameSession::interact(double dt, bool active) {
             swingArm();
             return;
         }
+        // A note block: right-click cycles its note and plays it.
+        if (!(player_.sneaking && !inventory_.selectedItem().isEmpty())) {
+            const Block clicked = renderer_.level().block(target_->x, target_->y, target_->z);
+            if (isBlockNamed(clicked, "note_block")) {
+                const std::string noteStr(registry_->get(clicked, "note"));
+                int note = std::atoi(noteStr.c_str());
+                note = (note + 1) % 25;
+                setBlock(target_->x, target_->y, target_->z, registry_->with(clicked, "note", std::to_string(note)));
+                const float pitch = static_cast<float>(std::pow(2.0, (note - 12.0) / 12.0));
+                const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
+                playWorldSound("block.note_block.harp", SoundSource::Blocks, 1.0f, pitch, &where);
+                swingArm();
+                return;
+            }
+            // A jukebox: right-click inserts or ejects a record and plays or stops the music.
+            if (isBlockNamed(clicked, "jukebox")) {
+                const bool hasRecord = registry_->get(clicked, "has_record") == "true";
+                setBlock(target_->x, target_->y, target_->z, registry_->with(clicked, "has_record", hasRecord ? "false" : "true"));
+                const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
+                playWorldSound(hasRecord ? "block.jukebox.stop" : "block.jukebox.play", SoundSource::Blocks, 1.0f, 1.0f, &where);
+                swingArm();
+                return;
+            }
+        }
         // A crafting table, chest, furnace ...: its window opens (sneaking with something in the hand puts the item down instead).
         if (!remote_ && !(player_.sneaking && !inventory_.selectedItem().isEmpty()) && useBlockContainer(target_->x, target_->y, target_->z)) {
             swingArm();
             return;
+        }
+        // SpawnEggItem.useOn: a spawn egg right-clicked on a block spawns its mob on top of that block.
+        if (!inventory_.selectedItem().isEmpty() && mobSim_) {
+            const std::string& egg = inventory_.selectedItem().type().spawnEntityOrDerived();
+            if (!egg.empty()) {
+                const std::array<double, 3> where = {target_->x + 0.5, static_cast<double>(target_->y) + 1.0, target_->z + 0.5};
+                if (Mob* mob = mobSim_->spawn(egg, where[0], where[1], where[2], false)) {
+                    mob->yaw = mob->yawo = static_cast<float>(randomFloat() * 360.0f - 180.0f);
+                    playWorldSound("entity." + egg + ".ambient", SoundSource::Neutral, 1.0f, 1.0f, &where);
+                }
+                swingArm();
+                if (!creative()) {
+                    inventory_.selectedItem().shrink(1);
+                    if (inventory_.selectedItem().isEmpty()) inventory_.selectedItem() = ItemStack();
+                }
+                placeCooldown_ = kRepeatDelay;
+                return;
+            }
         }
         if (!inventory_.selectedItem().isEmpty()) {
             const std::string& heldName = inventory_.selectedItem().type().name;
@@ -532,6 +577,22 @@ void GameSession::interact(double dt, bool active) {
             if (tall) {  // a tall plant or a door is two blocks: the upper half first, so the lower one finds its other half
                 renderer_.setBlock(place[0], place[1] + 1, place[2], support_->upperHalf(placed));
             }
+            // BedBlock.setPlacedBy: a bed is two blocks along the way it faces; the head is put in beside the foot, or the whole bed stays out.
+            std::array<int, 3> bedHead{};
+            bool bed = false;
+            const std::string& placedName = registry_->type(placed).name;
+            if (placedName.size() > 4 && placedName.compare(placedName.size() - 4, 4, "_bed") == 0) {
+                const std::string_view facing = registry_->get(placed, "facing");
+                const int dx = facing == "east" ? 1 : facing == "west" ? -1 : 0;
+                const int dz = facing == "south" ? 1 : facing == "north" ? -1 : 0;
+                bedHead = {place[0] + dx, place[1], place[2] + dz};
+                const bool bedInWorld = bedHead[1] >= kMinY && bedHead[1] < kMaxY;
+                const bool bedRoom = bedInWorld && registry_->state(at(bedHead[0], bedHead[1], bedHead[2])).has(kStateReplaceable);
+                const Block head = registry_->with(placed, "part", "head");
+                if (!bedRoom || (support_ && !support_->canSurvive(head, bedHead[0], bedHead[1], bedHead[2], at))) return false;
+                bed = true;
+            }
+            if (bed) renderer_.setBlock(bedHead[0], bedHead[1], bedHead[2], registry_->with(placed, "part", "head"));  // (before the foot, so it finds it)
             setBlock(place[0], place[1], place[2], placed);
             if (!remote_) connectChest(place[0], place[1], place[2]);  // a chest next to a single chest makes a double one
             swingArm();

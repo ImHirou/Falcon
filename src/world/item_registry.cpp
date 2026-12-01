@@ -83,7 +83,7 @@ private:
 // ---------------------------------------------------------------------------------------------------------------
 // The binary cache: the parsed items (without block links, which come from the block registry) in one small file.
 
-constexpr char kCacheMagic[4] = {'F', 'I', 'R', '2'};
+constexpr char kCacheMagic[4] = {'F', 'I', 'R', '3'};
 
 struct Fingerprint {
     std::uint64_t size[2] = {};
@@ -180,6 +180,7 @@ public:
             putString(out, t.consumeAnimation);
             putString(out, t.consumeSound);
             put(out, static_cast<std::uint8_t>(t.consumeParticles));
+            putString(out, t.spawnEntity);
         }
         out.close();
         if (out) {
@@ -213,7 +214,7 @@ public:
             ok = get(in, t.attackDamageBonus) && get(in, t.attackSpeedBonus) && get(in, hasAttack) && get(in, t.armor) && get(in, t.armorToughness) &&
                  get(in, armorSlot) && get(in, equipSlot) && get(in, t.fuelBurnTicks);
             std::uint8_t consumable = 0, consumeParticles = 0;
-            ok = ok && get(in, consumable) && get(in, t.consumeSeconds) && getString(in, t.consumeAnimation) && getString(in, t.consumeSound) && get(in, consumeParticles);
+            ok = ok && get(in, consumable) && get(in, t.consumeSeconds) && getString(in, t.consumeAnimation) && getString(in, t.consumeSound) && get(in, consumeParticles) && getString(in, t.spawnEntity);
             if (!ok) return false;
             t.consumable = consumable != 0;
             t.consumeParticles = consumeParticles != 0;
@@ -363,6 +364,15 @@ std::shared_ptr<const ItemRegistry> ItemRegistry::loadFromGameData(const fs::pat
                 }
                 if (const auto r = c.find("minecraft:use_remainder"); r != c.end() && r->is_object()) {
                     t.useRemainder = std::string(stripNamespace(r->value("id", std::string())));
+                }
+                if (const auto e = c.find("minecraft:spawn_egg"); e != c.end() && e->is_object()) {
+                    // "entity": "minecraft:zombie"  or  "entity": {"id": "minecraft:zombie", ...}
+                    const auto& ent = (*e)["entity"];
+                    if (ent.is_string()) {
+                        t.spawnEntity = std::string(stripNamespace(ent.get<std::string>()));
+                    } else if (ent.is_object() && ent.contains("id") && ent["id"].is_string()) {
+                        t.spawnEntity = std::string(stripNamespace(ent["id"].get<std::string>()));
+                    }
                 }
             } else {
                 t.translationKey = "item.minecraft." + name;
