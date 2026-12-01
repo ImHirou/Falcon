@@ -496,7 +496,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             sprites_.begin(viewProj, fogColor, fogRange, cloudTexture_, nullptr, lightmapTex_);
             for (const std::array<double, 4>& s : shadows_) {
                 // (a mob's position is the base of the block it stands on, and its feet are one above that: the shadow lies just over the ground's top face)
-                const float sx = static_cast<float>(s[0] - camera.x), sy = static_cast<float>(s[1] - camera.y) + 1.02f, sz = static_cast<float>(s[2] - camera.z);
+                const float sx = static_cast<float>(s[0] - camera.x), sy = static_cast<float>(s[1] - camera.y) + 0.02f, sz = static_cast<float>(s[2] - camera.z);
                 const float w = static_cast<float>(s[3]);
                 sprites_.quad({sx - w, sy, sz - w}, {sx - w, sy, sz + w}, {sx + w, sy, sz + w}, {sx + w, sy, sz - w}, 0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f}, 0.65f, -2.0f);
             }
