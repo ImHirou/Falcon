@@ -211,6 +211,8 @@ void IrisPipeline::release() {
         if (ct.texture != 0) gl::DeleteTextures(1, &ct.texture);
     }
     customTextures_.clear();
+    computed_.clear();
+    computedNow_.clear();
     sceneFbo_ = sceneDepth_ = opaqueDepthFbo_ = opaqueDepth_ = targetsFbo_ = compositeFbo_ = vertexShader_ = emptyVao_ = skyVao_ = skyVbo_ = 0;
     width_ = height_ = 0;
     error_.clear();
@@ -219,6 +221,16 @@ void IrisPipeline::release() {
 void IrisPipeline::clear() {
     release();
     packName_.clear();
+}
+
+void IrisPipeline::setFrame(const IrisFrame& frame) {
+    frame_ = frame;
+    computedNow_ = evaluateIrisValues(computed_, frame_);
+}
+
+void IrisPipeline::setComputedValues(const std::vector<IrisComputedValue>& values) {
+    computed_ = values;
+    computedNow_ = evaluateIrisValues(computed_, frame_);
 }
 
 gl::GLint IrisPipeline::uniform(const Pass& pass, const std::string& name) const {
@@ -615,7 +627,7 @@ void IrisPipeline::bindTextures(const Pass& pass) {
     }
 }
 
-void IrisPipeline::setUniforms(const Pass& pass, const IrisFrame& frame, bool shadow) {
+void IrisPipeline::setUniforms(Pass& pass, const IrisFrame& frame, bool shadow) {
     const Matrix4f cameraView = shadow ? shadowView_ : frame.view;
     const Matrix4f cameraProjection = shadow ? shadowProjection_ : frame.projection;
     const auto matrix = [&](const char* name, const Matrix4f& value) {
@@ -715,6 +727,23 @@ void IrisPipeline::setUniforms(const Pass& pass, const IrisFrame& frame, bool sh
     integer("heldBlockLightValue", 0);
     integer("heldBlockLightValue2", 0);
     integer("renderStage", 0);
+
+    // What the pack worked out for itself in shaders.properties. A program that has no name for it
+    // is left alone (the location is looked up once and kept with the pass's other uniforms).
+    for (std::size_t i = 0; i < computed_.size(); ++i) {
+        if (computed_[i].variable || computed_[i].name.empty()) continue;
+        auto found = pass.uniforms.find(computed_[i].name);
+        if (found == pass.uniforms.end()) {
+            found = pass.uniforms.emplace(computed_[i].name, gl::GetUniformLocation(pass.program, computed_[i].name.c_str())).first;
+        }
+        if (found->second < 0) continue;
+        const double value = i < computedNow_.size() ? computedNow_[i] : 0.0;
+        if (computed_[i].type == IrisComputedValue::Type::Float) {
+            gl::Uniform1f(found->second, static_cast<float>(value));
+        } else {
+            gl::Uniform1i(found->second, static_cast<int>(value));
+        }
+    }
 }
 
 void IrisPipeline::drawFullscreen() {

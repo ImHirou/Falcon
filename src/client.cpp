@@ -13,6 +13,7 @@
 #include "falcon/gfx/panorama_renderer.hpp"
 #include "falcon/gfx/shader_pipeline.hpp"
 #include "falcon/shaderpacks/iris_programs.hpp"
+#include "falcon/shaderpacks/iris_uniforms.hpp"
 #include "falcon/gfx/texture_manager.hpp"
 #include "falcon/shaderpacks/shader_packs.hpp"
 #include "falcon/platform/dialog.hpp"
@@ -488,6 +489,7 @@ int Client::run() {
             std::string error;
             if (shaderPipeline.setIrisPrograms(readIrisPrograms(shaderPacks, *pack), pack->name, error)) {
                 shaderPipeline.setIrisTextures(readIrisTextures(shaderPacks, *pack));
+                shaderPipeline.setIrisComputedValues(readIrisComputedValues(shaderPacks, *pack));
                 if (!error.empty()) falcon::log::line("shaders: '%s': %s\n", pack->name.c_str(), error.c_str());
                 return;
             }

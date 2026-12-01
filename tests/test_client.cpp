@@ -29,6 +29,7 @@ int main() {
     test_zip_archive();
     test_glsl_preprocessor();
     test_shader_pack_layouts();
+    test_iris_computed_values();
     test_mod_metadata();
     test_mods_folder();
     test_optimization_mods();

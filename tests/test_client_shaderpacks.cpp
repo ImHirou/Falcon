@@ -2,9 +2,13 @@
 #include "test_support.hpp"
 
 #include "falcon/gfx/glsl_preprocessor.hpp"
+#include "falcon/gfx/iris_pipeline.hpp"
 #include "falcon/shaderpacks/iris_programs.hpp"
+#include "falcon/shaderpacks/iris_uniforms.hpp"
 #include "falcon/shaderpacks/shader_packs.hpp"
 
+#include <cmath>
+#include <fstream>
 #include <optional>
 
 void test_glsl_preprocessor() {
@@ -93,5 +97,61 @@ void test_shader_pack_layouts() {
         }
     }
 
+    std::filesystem::remove_all(folder, ec);
+}
+
+// The pack's own little language in shaders.properties: the values BSL's time of day and lighting
+// are worked out with, and the #if blocks packs wrap them in.
+void test_iris_computed_values() {
+    CHECK(falcon::evaluateIrisExpression("(1.0 + 2.0) * 3.0", {}) == 9.0);
+    CHECK(falcon::evaluateIrisExpression("clamp(5.0, 0.0, 1.0)", {}) == 1.0);
+    CHECK(falcon::evaluateIrisExpression("in(7, 1, 7, 9)", {}) == 1.0);
+    CHECK(falcon::evaluateIrisExpression("in(2, 1, 7, 9)", {}) == 0.0);
+    CHECK(falcon::evaluateIrisExpression("if(1 > 0, 4, 5)", {}) == 4.0);
+    CHECK(falcon::evaluateIrisExpression("smooth(3, 0.25, 10, 10)", {}) == 0.25);
+    CHECK(falcon::evaluateIrisExpression("worldTime / 24000.0", {{"worldTime", 6000.0}}) == 0.25);
+    CHECK(falcon::evaluateIrisExpression("MC_VERSION >= 11800", {}) == 1.0);
+    // (a name Falcon has no value for must not match a 0 by accident: `biome` is 0)
+    CHECK(falcon::evaluateIrisExpression("in(biome, BIOME_DESERT)", {}) == 0.0);
+
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "falcon_iris_uniforms_test";
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
+    std::filesystem::create_directories(folder / "Plain" / "shaders", ec);
+    {
+        std::ofstream out(folder / "Plain" / "shaders" / "shaders.properties", std::ios::binary);
+        out << "variable.float.half=worldTime / 48000.0\n"
+               "#if MC_VERSION >= 11800\n"
+               "uniform.float.timeAngle=(half + 0.5) * 0.5\n"
+               "#else\n"
+               "uniform.float.timeAngle=99.0\n"
+               "#endif\n"
+               "uniform.float.brightness=max(sin(timeAngle * 6.28318530718), 0.0)\n"
+               "#uniform.float.commentedOut=1.0\n";
+    }
+
+    falcon::ShaderPacks packs(folder);
+    const falcon::ShaderPackInfo* pack = packs.find("Plain");
+    CHECK(pack != nullptr);
+    if (pack != nullptr) {
+        const std::vector<falcon::IrisComputedValue> values = falcon::readIrisComputedValues(packs, *pack);
+        // (the helper variable comes first and is read by no program; the commented line is not read)
+        CHECK(values.size() == 3);
+        if (values.size() == 3) {
+            CHECK(values[0].name == "half");
+            CHECK(values[0].variable);
+            CHECK(values[1].name == "timeAngle");
+            CHECK(values[2].name == "brightness");
+        }
+        falcon::IrisFrame frame;
+        frame.worldTime = 12000;
+        const std::vector<double> now = falcon::evaluateIrisValues(values, frame);
+        CHECK(now.size() == 3);
+        if (now.size() == 3) {
+            CHECK(std::fabs(now[0] - 0.25) < 1e-9);         // (half)
+            CHECK(std::fabs(now[1] - 0.375) < 1e-9);        // (the 1.18 branch, not the 99)
+            CHECK(std::fabs(now[2] - 0.70710678118) < 1e-6);  // (sin of the timeAngle)
+        }
+    }
     std::filesystem::remove_all(folder, ec);
 }

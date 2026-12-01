@@ -3,6 +3,7 @@
 #include "falcon/gfx/gl.hpp"
 #include "falcon/render/camera.hpp"
 #include "falcon/shaderpacks/iris_programs.hpp"
+#include "falcon/shaderpacks/iris_uniforms.hpp"
 
 #include <array>
 #include <map>
@@ -64,7 +65,10 @@ public:
 
     // The camera and time the next frame's programs are given (the world renderer draws the chunks
     // through the pack's geometry programs between beginGeometry and finishScene).
-    void setFrame(const IrisFrame& frame) { frame_ = frame; }
+    void setFrame(const IrisFrame& frame);
+    // The pack's own computed uniforms: shaders.properties' variable./uniform. lines, worked out for
+    // this frame (BSL's timeAngle and timeBrightness are what its sky and lighting are built on).
+    void setComputedValues(const std::vector<IrisComputedValue>& values);
 
     // ---- the world's geometry, drawn through the pack's own programs ----
     // Whether the pack draws the chunks itself (it has a gbuffers_terrain program).
@@ -119,7 +123,7 @@ private:
     void runFullscreenPass(Pass& pass, const IrisFrame& frame, bool toScreen);
     bool buildPass(const IrisProgram& program, Pass& pass, std::string& error, bool fullscreen);
     void bindTextures(const Pass& pass);
-    void setUniforms(const Pass& pass, const IrisFrame& frame, bool shadow = false);
+    void setUniforms(Pass& pass, const IrisFrame& frame, bool shadow = false);
     void setChunkOffsetOf(const Pass& pass);
     void ensureAtlas(BlockModels& models);
     void ensureShadowFbo();
@@ -159,6 +163,8 @@ private:
     Pass shadow_;        // shadow: the shadow map
     Pass shadowWater_;   // shadow_water, when the pack has one
     IrisFrame frame_;
+    std::vector<IrisComputedValue> computed_;
+    std::vector<double> computedNow_;
     Matrix4f shadowView_ = Matrix4f::identity();
     Matrix4f shadowProjection_ = Matrix4f::identity();
     gl::GLuint shadowFbo_ = 0;

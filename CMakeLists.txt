@@ -272,6 +272,7 @@ add_library(falcon_base
     src/gfx/iris_pipeline.cpp
     src/shaderpacks/shader_packs.cpp
     src/shaderpacks/iris_programs.cpp
+    src/shaderpacks/iris_uniforms.cpp
     src/platform/window.cpp
     src/platform/dirs.cpp
     src/platform/key_names.cpp
