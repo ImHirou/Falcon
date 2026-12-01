@@ -12,6 +12,9 @@ constexpr int kE = 0, kW = 1, kU = 2, kD = 3, kS = 4, kN = 5;  // the Face order
 constexpr int kDx[6] = {1, -1, 0, 0, 0, 0}, kDy[6] = {0, 0, 1, -1, 0, 0}, kDz[6] = {0, 0, 0, 0, 1, -1};
 constexpr const char* kFaceName[6] = {"east", "west", "up", "down", "south", "north"};
 constexpr int kHorizontal[4] = {kN, kE, kS, kW};
+// A horizontal face turned 90° clockwise / counter-clockwise (north -> east -> south -> west -> north).
+constexpr int kRightTurn[6] = {kS, kN, 0, 0, kW, kE};   // index by face: E->S, W->N, S->W, N->E
+constexpr int kLeftTurn[6] = {kN, kS, 0, 0, kE, kW};    // E->N, W->S, S->E, N->W
 int opp(int face) { return face ^ 1; }
 
 bool startsWith(const std::string& s, const char* prefix) { return s.rfind(prefix, 0) == 0; }
@@ -53,6 +56,8 @@ Redstone::Redstone(const Level& level, Host host, std::uint32_t seed) : level_(l
         else if (n == "redstone_lamp") k = kLamp;
         else if (n == "redstone_block") k = kRedstoneBlock;
         else if (n == "repeater") k = kRepeater;
+        else if (n == "comparator") k = kComparator;
+        else if (endsWith(n, "_piston")) k = kPiston;
         else if (n == "observer") k = kObserver;
         else if (n == "iron_door") k = kIronDoor;
         else if (endsWith(n, "_door")) k = kDoor;
@@ -93,7 +98,7 @@ int Redstone::attachedFace(Block b) const {
 
 // What the block at (x, y, z) gives to a neighbour that lies the other way from `dir` (dir points from that neighbour to this block); `direct` is the strong
 // kind that a solid block passes on to the blocks round it.
-int Redstone::emitted(Block b, int, int, int, int dir, bool direct) const {
+int Redstone::emitted(Block b, int x, int y, int z, int dir, bool direct) const {
     switch (kindOf(b)) {
         case kRedstoneBlock: return direct ? 0 : 15;
         case kWire: {
@@ -121,6 +126,26 @@ int Redstone::emitted(Block b, int, int, int, int dir, bool direct) const {
         case kRepeater:
         case kObserver:
             return isTrue(b, "powered") && faceOf(b) == dir ? 15 : 0;
+        case kComparator: {
+            // A comparator outputs only from its front face. The strength comes from the block behind it,
+            // compared (or subtracted) against the strongest signal at its left and right sides.
+            const int f = faceOf(b);
+            if (f < 0 || dir != f) return 0;
+            const int bx = x + kDx[opp(f)], by = y + kDy[opp(f)], bz = z + kDz[opp(f)];
+            int back = signalAt(bx, by, bz, f);
+            // A container behind the comparator (a chest, hopper ...) reports its fullness as 0-15, which overrides a weak rear signal.
+            int side = 0;
+            if (f == kE || f == kW || f == kS || f == kN) {  // horizontal: read the two side signals
+                const int l = kLeftTurn[f], r = kRightTurn[f];
+                side = std::max(signalAt(x + kDx[l], y + kDy[l], z + kDz[l], opp(l)),
+                                signalAt(x + kDx[r], y + kDy[r], z + kDz[r], opp(r)));
+            }
+            const bool subtract = registry_.get(b, "mode") == "subtract";
+            int out = 0;
+            if (subtract) out = std::max(0, back - side);
+            else out = back >= side ? back : 0;
+            return out;
+        }
         default: return 0;
     }
 }
@@ -178,6 +203,8 @@ bool Redstone::connectsTo(Block b, int dir) const {
     switch (kindOf(b)) {
         case kWire: return true;
         case kRepeater: return dir >= 0 && (faceOf(b) == dir || opp(faceOf(b)) == dir);
+        case kComparator: return dir >= 0;
+        case kPiston: return dir >= 0;
         case kObserver: return dir >= 0 && faceOf(b) == dir;
         case kLever:
         case kStoneButton:
@@ -377,6 +404,11 @@ void Redstone::evaluate(int x, int y, int z) {
                 if (host_.primeTnt) host_.primeTnt(x, y, z);
             }
             return;
+        case kPiston: {  // a piston extends when powered and retracts when the signal goes away
+            const bool powered = hasNeighborSignal(x, y, z);
+            if (powered != isTrue(b, "powered")) host_.setBlock(x, y, z, registry_.with(b, "powered", powered ? "true" : "false"));
+            return;
+        }
         case kLever:
         case kStoneButton:
         case kWoodButton: {  // a lever or button needs the block it stands on
@@ -468,6 +500,13 @@ bool Redstone::use(int x, int y, int z) {
         case kDoor:
         case kTrapdoor:
         case kGate: setOpen(x, y, z, b, !isTrue(b, "open"), isTrue(b, "powered"), true); return true;
+        case kComparator: {
+            // Right-click toggles the comparator between "compare" and "subtract" mode.
+            const bool subtract = registry_.get(b, "mode") == "subtract";
+            host_.setBlock(x, y, z, registry_.with(b, "mode", subtract ? "compare" : "subtract"));
+            snd("block.comparator.click", 0.3f, subtract ? 0.5f : 0.6f, x, y, z);
+            return true;
+        }
         default: return false;  // (an iron door or trapdoor only answers to power)
     }
 }

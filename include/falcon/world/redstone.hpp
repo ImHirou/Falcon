@@ -41,7 +41,7 @@ public:
     [[nodiscard]] int pending() const { return static_cast<int>(due_.size()); }
 
 private:
-    enum Kind : std::uint8_t { kNone, kWire, kTorch, kWallTorch, kLever, kStoneButton, kWoodButton, kStonePlate, kWoodPlate, kLamp, kRedstoneBlock, kRepeater, kObserver, kDoor, kIronDoor, kTrapdoor, kIronTrapdoor, kGate, kTnt };
+    enum Kind : std::uint8_t { kNone, kWire, kTorch, kWallTorch, kLever, kStoneButton, kWoodButton, kStonePlate, kWoodPlate, kLamp, kRedstoneBlock, kRepeater, kComparator, kObserver, kPiston, kDoor, kIronDoor, kTrapdoor, kIronTrapdoor, kGate, kTnt };
 
     [[nodiscard]] Block block(int x, int y, int z) const { return level_.block(x, y, z); }
     [[nodiscard]] Kind kindOf(Block b) const { return kinds_[registry_.state(b).block]; }
