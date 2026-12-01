@@ -47,6 +47,9 @@ constexpr gl::GLenum kCLAMP = 0x812F;
 constexpr gl::GLenum kTEXTURE0 = 0x84C0;
 constexpr gl::GLenum kUNSIGNED_INT_10_10_10_2 = 0x8036;
 constexpr gl::GLenum kCOLOR_ATTACHMENT0 = 0x8CE0;
+constexpr gl::GLenum kTEXTURE_COMPARE_MODE = 0x884C;
+constexpr gl::GLenum kCOMPARE_REF_TO_TEXTURE = 0x884E;
+constexpr gl::GLenum kTEXTURE_COMPARE_FUNC = 0x884D;
 constexpr gl::GLenum kREAD_FRAMEBUFFER = 0x8CA8;
 constexpr gl::GLenum kDRAW_FRAMEBUFFER = 0x8CA9;
 constexpr int kShadowSize = 2048;  // (the pack's shadow map: one texel per 1/8 block over 160 blocks)
@@ -455,8 +458,13 @@ void IrisPipeline::ensureTargets(int width, int height) {
         gl::BindTexture(gl::TEXTURE_2D, target.texture);
         gl::TexImage2D(gl::TEXTURE_2D, 0, static_cast<gl::GLint>(kDEPTH24_STENCIL8), kShadowSize, kShadowSize, 0, kDEPTH_STENCIL,
                        kUNSIGNED_INT_24_8, nullptr);
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(kNEAREST));
-        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(kNEAREST));
+        // Packs declare these as sampler2DShadow and read them with texture(): that is a hardware depth
+        // comparison, which a depth texture only does with the comparison mode switched on (without it
+        // every lookup reads as 0, so the sun never lights anything).
+        gl::TexParameteri(gl::TEXTURE_2D, kTEXTURE_COMPARE_MODE, static_cast<gl::GLint>(kCOMPARE_REF_TO_TEXTURE));
+        gl::TexParameteri(gl::TEXTURE_2D, kTEXTURE_COMPARE_FUNC, static_cast<gl::GLint>(gl::LEQUAL));
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<gl::GLint>(kLINEAR));
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<gl::GLint>(kLINEAR));
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<gl::GLint>(kCLAMP));
         gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<gl::GLint>(kCLAMP));
         gl::DrawBuffers(0, nullptr);
