@@ -324,7 +324,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
         if (iris_->useTerrain(true)) {
             gl::Enable(gl::CULL_FACE);  // (the underside of the sea surface is already a reversed quad in the mesh)
-            gl::DepthMask(gl::TRUE_);
+            gl::DepthMask(gl::FALSE_);  // (as Iris: what is behind the water stays visible through it)
             for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
         }
         iris_->endGeometry();
