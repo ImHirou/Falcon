@@ -202,7 +202,14 @@ Window::Window(int width, int height, const std::string& title, bool background,
 }
 
 void Window::show() {
-    if (!background_ && handle_ != nullptr) glfwShowWindow(handle_);
+    if (!background_ && handle_ != nullptr) {
+        glfwShowWindow(handle_);
+        // A normal launch: the game is what the person asked for, so it takes the focus. Without this the
+        // window comes up unfocused, and the Inactivity FPS Limit (the game's own "20 fps when the window
+        // is not focused") then caps the first minutes at 20 fps. The launcher is the foreground process
+        // when it starts us, so the system lets us take it.
+        glfwFocusWindow(handle_);
+    }
 }
 
 void Window::setFullscreen(bool fullscreen) {
