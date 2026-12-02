@@ -530,7 +530,10 @@ private:
     std::vector<VisibleSection> visible_;  // reused every frame
     std::array<double, 3> lastCameraPos_{};
     Frustum lastFrustum_{};
-    std::unordered_set<ChunkPos, ChunkPosHash> visibleChunks_;
+    // The chunks the last frame drew, made from visible_ only when isChunkVisible() asks for it (the
+    // entity passes and mob spawning), not on every frame whether anything asks or not.
+    mutable std::unordered_set<ChunkPos, ChunkPosHash> visibleChunks_;
+    mutable bool visibleChunksValid_ = false;
     double gpuMillis_ = 0.0;
     bool gpuTiming_ = false;
 

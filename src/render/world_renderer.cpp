@@ -1353,6 +1353,12 @@ bool WorldRenderer::isBlockInRenderedChunk(int x, int z) const {
 
 bool WorldRenderer::isChunkVisible(int chunkX, int chunkZ) const {
     if (!isChunkRendered(chunkX, chunkZ)) return false;
+    if (!visibleChunksValid_) {
+        visibleChunks_.clear();
+        visibleChunks_.reserve(visible_.size());
+        for (const VisibleSection& v : visible_) visibleChunks_.insert(ChunkPos{v.chunkX, v.chunkZ});
+        visibleChunksValid_ = true;
+    }
     if (visibleChunks_.count(ChunkPos{chunkX, chunkZ}) != 0) return true;
     const float ox = static_cast<float>(chunkX * 16 - lastCameraPos_[0]);
     const float oz = static_cast<float>(chunkZ * 16 - lastCameraPos_[2]);

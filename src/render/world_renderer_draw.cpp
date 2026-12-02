@@ -208,10 +208,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     }
     if (occlusionNow) collectVisibleByTraversal(camera, frustum, reach);
     else collectVisibleByScan(camera, frustum, reach);
-    visibleChunks_.clear();
-    for (const VisibleSection& v : visible_) {
-        visibleChunks_.insert(ChunkPos{v.chunkX, v.chunkZ});
-    }
+    visibleChunksValid_ = false;  // isChunkVisible() builds the set from visible_ when it is first asked
     // Water and the like are drawn farthest first (they blend over what is behind them).
     translucentOrder_.clear();
     for (const VisibleSection& v : visible_) {
