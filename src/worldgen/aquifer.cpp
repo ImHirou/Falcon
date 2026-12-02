@@ -143,8 +143,10 @@ std::size_t Aquifer::cellIndex(int gx, int gy, int gz) const {
     return (static_cast<std::size_t>(ix) * static_cast<std::size_t>(sizeZ_) + static_cast<std::size_t>(iz)) * static_cast<std::size_t>(sizeY_) + static_cast<std::size_t>(iy);
 }
 
-Aquifer::Cell& Aquifer::cell(int gx, int gy, int gz) {
-    Cell& c = cells_[cellIndex(gx, gy, gz)];
+Aquifer::Cell& Aquifer::cell(int gx, int gy, int gz) { return cellAt(gx, gy, gz, cellIndex(gx, gy, gz)); }
+
+Aquifer::Cell& Aquifer::cellAt(int gx, int gy, int gz, std::size_t index) {
+    Cell& c = cells_[index];
     if (!(c.have & 1)) {
         XoroshiroRandomSource r = shared_.random.makeAt(gx, gy, gz);
         const int ox = r.nextInt(10);  // call order: x, y, z
@@ -170,8 +172,9 @@ FluidStatus Aquifer::status(std::size_t index, int, int, int) {
 }
 
 FluidStatus Aquifer::cellStatus(int gx, int gy, int gz) {
-    (void)cell(gx, gy, gz);
-    return status(cellIndex(gx, gy, gz), gx, gy, gz);
+    const std::size_t index = cellIndex(gx, gy, gz);
+    (void)cellAt(gx, gy, gz, index);
+    return status(index, gx, gy, gz);
 }
 
 Aquifer::Center Aquifer::cellCenter(int gx, int gy, int gz) {
@@ -292,8 +295,8 @@ Aquifer::Substance Aquifer::computeSubstance(int x, int y, int z, double density
     for (int dx = 0; dx <= 1; ++dx) {
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dz = 0; dz <= 1; ++dz) {
-                const Cell& c = cell(gx + dx, gy + dy, gz + dz);
                 const std::size_t idx = cellIndex(gx + dx, gy + dy, gz + dz);
+                const Cell& c = cellAt(gx + dx, gy + dy, gz + dz, idx);
                 const int ex = c.x - x, ey = c.y - y, ez = c.z - z;
                 const int dist = ex * ex + ey * ey + ez * ez;
                 if (d0 >= dist) {

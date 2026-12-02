@@ -113,6 +113,8 @@ private:
 
     [[nodiscard]] std::size_t cellIndex(int gx, int gy, int gz) const;
     [[nodiscard]] Cell& cell(int gx, int gy, int gz);
+    // The same cell, when its index is already known (computeSubstance looks up twelve at once).
+    [[nodiscard]] Cell& cellAt(int gx, int gy, int gz, std::size_t index);
     [[nodiscard]] FluidStatus status(std::size_t index, int gx, int gy, int gz);
     [[nodiscard]] FluidStatus computeFluid(int x, int y, int z);
     [[nodiscard]] int computeSurfaceLevel(int x, int y, int z, const FluidStatus& global, int minSurface, bool flag);
