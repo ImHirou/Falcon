@@ -528,7 +528,11 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
         eat = eat * translate(power * 0.6 * s, power * -0.5, 0.0) * rotY(s * power * 90.0) * rotX(power * 10.0) * rotZ(s * power * 30.0);
         pose = rotX(swayX * 0.1) * rotY(swayY * 0.1) * eat * translate(s * 0.56, -0.52 + static_cast<double>(equip) * -0.6, -0.72);
     }
-    pose = pose * applyTransform(transform, leftHand) * translate(-0.5, -0.5, -0.5);
+    // The arm pose already mirrors the offhand (side = -0.56). Applying ItemTransform's left-hand negation on top of
+    // that mirrors it a second time and pushes it into the screen edge, so the offhand uses its own transform unmirrored;
+    // the main hand of a left-handed player still takes the game's left-hand negation.
+    const bool mirrorItem = leftHand && !other;
+    pose = pose * applyTransform(transform, mirrorItem) * translate(-0.5, -0.5, -0.5);
 
     const float aspect = static_cast<float>(frame.width) / static_cast<float>(std::max(1, frame.height));
     const Matrix4f mvp = perspective(70.0f, aspect, 0.05f, 128.0f) * frame.bob * pose.toFloat();
