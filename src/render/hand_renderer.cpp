@@ -613,12 +613,10 @@ void HandRenderer::renderItemInHand(WorldRenderer& world, const Matrix4f& viewPr
     M4 armPlace;
     armPlace.m = arm;
     const DisplayTransform& display = left ? model.thirdLeft : model.thirdRight;
-    // ItemInHandLayer.submitArmWithItem: to the hand, X -90, Y 180, a sixteenth sideways, an eighth down, ten sixteenths forward;
-    // then the item's own display transform and its 0..1 model centred. The hand matrix (player_body's BodyHands) carries
-    // LivingEntityRenderer's scale(-1, -1, 1), the player model's y-down space; the game lays the item out in that space and the item
-    // model arrives in it already turned over (ItemStackRenderState's submission), which the last scale supplies here: without it the
-    // sword hangs point-down out of the fist, and with the turn made before the placement instead it stands up behind the shoulder.
-    const M4 pose = armPlace * rotX(-90.0) * rotY(180.0) * translate(left ? -1.0 / 16.0 : 1.0 / 16.0, 0.125, -0.625) * applyTransform(display, left) * scaleBy(1.0, -1.0, 1.0) *
+    // ItemInHandLayer: to the hand, X -90, Y 180, a sixteenth sideways, an eighth down, ten sixteenths forward; then
+    // the item's own display transform and its 0..1 model centred (ItemTransform.apply already ends with -0.5). The
+    // display transform's rotations are authored for the y-down space the hand matrix carries, so no extra mirror.
+    const M4 pose = armPlace * rotX(-90.0) * rotY(180.0) * translate(left ? -1.0 / 16.0 : 1.0 / 16.0, 0.125, -0.625) * applyTransform(display, left) *
                    translate(-0.5, -0.5, -0.5);
     std::vector<MeshVertex> vertices = model.vertices;
     for (MeshVertex& v : vertices) {
