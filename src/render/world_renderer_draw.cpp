@@ -116,20 +116,22 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         const std::array<float, 2> cloudFog = {fogStart, fogEnd};
         // CloudRenderer.prepare: cells out to the Cloud Distance option, but never past the fog, where nothing can be seen anyway.
         const float reach = std::max(64.0f, std::min(static_cast<float>(cloudDistance_) * 16.0f, fogEnd + 16.0f));
-        const float y = 192.0f;  // (cloudHeight: the game's cloud level)
+        const float y = 192.0f - static_cast<float>(camera.y);  // (cloudHeight: the game's cloud level, made camera-relative like every sprite)
         const float period = 3072.0f;
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const float shift = std::fmod(static_cast<float>(seconds) * 0.6f, period);  // (0.6 blocks a second, the game's drift)
         const auto fog = underwater_ ? std::array<float, 3>{waterFogColor_[0], waterFogColor_[1], waterFogColor_[2]}
                                      : std::array<float, 3>{skyState_.horizon[0], skyState_.horizon[1], skyState_.horizon[2]};
         sprites_.begin(viewProj, fog, cloudFog, cloudTexture_, nullptr, lightmapTex_);
+        const float cx = static_cast<float>(camera.x), cz = static_cast<float>(camera.z);
         const float x0 = camera.x - reach, x1 = camera.x + reach, z0 = camera.z - reach, z1 = camera.z + reach;
         for (float x = std::floor((x0 - shift) / period) * period + shift; x < x1; x += period) {
             for (float z = std::floor(z0 / period) * period; z < z1; z += period) {
-                const float xa = std::max(x, x0), xb = std::min(x + period, x1);
-                const float za = std::max(z, z0), zb = std::min(z + period, z1);
-                const float ua = (xa - x) / period, ub = (xb - x) / period;
-                const float va = (za - z) / period, vb = (zb - z) / period;
+                const float wax = std::max(x, x0), wbx = std::min(x + period, x1);
+                const float waz = std::max(z, z0), wbz = std::min(z + period, z1);
+                const float ua = (wax - x) / period, ub = (wbx - x) / period;
+                const float va = (waz - z) / period, vb = (wbz - z) / period;
+                const float xa = wax - cx, xb = wbx - cx, za = waz - cz, zb = wbz - cz;
                 sprites_.quad({xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}, ua, va, ub, vb, {1.0f, 1.0f, 1.0f}, 0.85f);
                 if (cloudsThick_) sprites_.quad({xa, y - 4.0f, za}, {xb, y - 4.0f, za}, {xb, y - 4.0f, zb}, {xa, y - 4.0f, zb}, ua, va, ub, vb, {0.82f, 0.82f, 0.86f}, 0.85f);
             }
