@@ -220,6 +220,7 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
             int sky = 15, block = 0;
             renderer_.lightAtWithCarried(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1] + 1.0)), static_cast<int>(std::floor(pose.position[2])), sky, block);
             pose.light = entityLightColor(sky, block, static_cast<float>(services_.options.gamma));
+            pose.leftHanded = !services_.options.mainHandRight;  // the attack swing, and the main arm, follow the option
             if (usingSpyglass_) {
                 if (services_.options.mainHandRight) {
                     pose.rightArmPose = ArmPose::Spyglass;
@@ -229,8 +230,14 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
                     pose.rightArmPose = inventory_.selectedItem().isEmpty() ? ArmPose::Empty : ArmPose::Item;
                 }
             } else {
-                pose.rightArmPose = inventory_.selectedItem().isEmpty() ? ArmPose::Empty : ArmPose::Item;
-                pose.leftArmPose = inventory_.offhand().isEmpty() ? ArmPose::Empty : ArmPose::Item;
+                // The arm that holds the selected item is the main arm (Main Hand option); the other arm holds the offhand.
+                // Posing the selected item on the right arm whatever the option left the left-handed player's item hanging
+                // from an Empty (straight down) arm.
+                const bool mainRight = services_.options.mainHandRight;
+                const bool mainHolds = !inventory_.selectedItem().isEmpty();
+                const bool offHolds = !inventory_.offhand().isEmpty();
+                pose.rightArmPose = (mainRight ? mainHolds : offHolds) ? ArmPose::Item : ArmPose::Empty;
+                pose.leftArmPose = (mainRight ? offHolds : mainHolds) ? ArmPose::Item : ArmPose::Empty;
             }
             BodyHands hands;
             body_->render(renderer_.viewProjection(), camPos, pose, &hands);
