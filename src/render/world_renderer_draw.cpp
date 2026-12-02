@@ -553,6 +553,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             bit.pos[1] += bit.velocity[1] * dt;
             bit.pos[2] += bit.velocity[2] * dt;
             bit.velocity[0] *= bitFriction;
+            bit.velocity[1] *= bitFriction;  // (Particle.tick damps all three, so the fall is the game's 0.98^t, not bare gravity)
             bit.velocity[2] *= bitFriction;
             const int groundX = static_cast<int>(std::floor(bit.pos[0])), groundZ = static_cast<int>(std::floor(bit.pos[2]));
             const int groundY = static_cast<int>(std::floor(bit.pos[1]));
