@@ -186,6 +186,7 @@ inline constexpr GLenum DRAW_BUFFERS = 0x8824;  // For glDrawBuffers
     X(void, DeleteVertexArrays, (GLsizei, const GLuint*))                                     \
     X(void, BindVertexArray, (GLuint))                                                        \
     X(void, EnableVertexAttribArray, (GLuint))                                                \
+    X(void, DisableVertexAttribArray, (GLuint))                                               \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*))    \
     X(void, DrawArrays, (GLenum, GLint, GLsizei))                                             \
     X(void, DrawElements, (GLenum, GLsizei, GLenum, const void*))                             \

@@ -22,12 +22,8 @@ struct MeshVertex {
     std::int16_t u, v;
     std::uint8_t r, g, b, shade;
     std::uint8_t sky, block, face, unused1;  // face: 1 + the Face the quad lies square to (0: not known)
-    // The mc_Entity id the pack gives this block in its block.properties (0: none), which is what
-    // its shaders wave leaves and shade materials by. It sits after the face so the layout the
-    // game's own shader reads stays as it was.
-    std::uint16_t entityId;
 };
-static_assert(sizeof(MeshVertex) == 22);
+static_assert(sizeof(MeshVertex) == 20);
 inline constexpr int kMeshScale = 1024;
 
 // Which faces of a section can see each other through it, for occlusion culling. The six faces are numbered west (-x), east (+x), down (-y),
@@ -57,6 +53,10 @@ struct SectionMesh {
     // For each quad of the three lists, the way it faces: a Face (0..5) when it lies square to an axis, kAnyFacing (6) otherwise. The
     // renderer puts the quads of one direction together so that a section can skip the directions that turn away from the camera.
     std::vector<std::uint8_t> opaqueFace, cutoutFace, translucentFace;
+    // The mc_Entity id the pack gives each block in its block.properties, one per vertex in the same order as the lists above
+    // (0 when no pack is loaded). Kept out of MeshVertex so the common vertex stays 20 bytes; the Iris pass reads it from a
+    // buffer of its own.
+    std::vector<std::uint16_t> opaqueIds, cutoutIds, translucentIds;
     [[nodiscard]] bool empty() const { return opaque.empty() && cutout.empty() && translucent.empty(); }
     [[nodiscard]] std::size_t vertexCount() const { return opaque.size() + cutout.size() + translucent.size(); }
 };

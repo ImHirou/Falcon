@@ -31,7 +31,7 @@ bool lightReaches(const ChunkPos& chunk, int x, int z) {
 void WorldRenderer::meshNow(const SectionKey& key) {
     const ChunkPos pos{key.x, key.z};
     if (key.y < 0 || key.y >= kSectionCount || level_.chunk(pos) == nullptr || !neighborsLit(pos)) return;
-    MeshResult result{key, stampOf(pos), {}, 0, 0, 0, ++meshGen_[key]};
+    MeshResult result{key, stampOf(pos), {}, 0, 0, 0, ++meshGen_[key], false, false, {}, {}, kVisibilityOpen, {}};
     if (level_.chunk(pos)->sections[static_cast<std::size_t>(key.y)]) {
         const bool lod = leafLodFor(key);
         SectionMesh mesh = meshSection(snapshotNeighborhood(level_, key.x, key.y, key.z), models_, key.x * 16, kMinY + key.y * 16, key.z * 16, smoothLighting_, cutoutLeaves_, lod);

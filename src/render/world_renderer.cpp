@@ -474,6 +474,12 @@ float WorldRenderer::bitRandom() {  // (a small generator of its own, so a bit's
     return static_cast<float>((bitSeed_ >> 8) & 0xFFFFu) / 65535.0f;
 }
 
+void WorldRenderer::setIris(IrisPipeline* pipeline) {
+    if (pipeline == iris_) return;
+    iris_ = pipeline;
+    if (pipeline != nullptr) remeshAll();  // the pack's mc_Entity ids are baked with each mesh: build them again with the pack
+}
+
 void WorldRenderer::setBlockTextureMipmaps(int levels) {
     const int wanted = std::clamp(levels, 0, 4);
     if (wanted == blockMipLevels_) return;
@@ -541,6 +547,12 @@ void WorldRenderer::setupArenaVao() {
         gl::BindBuffer(gl::ARRAY_BUFFER, arenaBuffer_);
         gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, indexBuffer_);
         bindVertexLayout();
+        if (idArenaBuffer_ != 0) {
+            // Attribute 7, the pack's mc_Entity id: one unsigned short a vertex, indexed by the same arena vertex.
+            gl::BindBuffer(gl::ARRAY_BUFFER, idArenaBuffer_);
+            gl::EnableVertexAttribArray(7);
+            gl::VertexAttribPointer(7, 1, gl::UNSIGNED_SHORT, 0, static_cast<gl::GLsizei>(sizeof(std::uint16_t)), nullptr);
+        }
         if (instanced) {
             // The section's place, one per command (its base instance picks it): a three-float attribute that advances per instance.
             gl::BindBuffer(gl::ARRAY_BUFFER, offsetBuffer_);
@@ -569,6 +581,9 @@ void WorldRenderer::arenaCompact(std::size_t newCapacity) {
     gl::BindBuffer(gl::COPY_WRITE_BUFFER, packed);
     gl::BufferData(gl::COPY_WRITE_BUFFER, static_cast<gl::GLsizeiptr>(newCapacity * sizeof(MeshVertex)), nullptr, gl::DYNAMIC_DRAW);
     arenaCapacity_ = newCapacity;
+    std::vector<std::uint32_t> oldBase;
+    oldBase.reserve(live.size());
+    for (GpuSection* s : live) oldBase.push_back(s->arenaBase);
     gl::BindBuffer(gl::COPY_READ_BUFFER, arenaBuffer_);
     std::uint32_t at = 0;
     for (GpuSection* s : live) {
@@ -579,6 +594,21 @@ void WorldRenderer::arenaCompact(std::size_t newCapacity) {
     }
     gl::DeleteBuffers(1, &arenaBuffer_);
     arenaBuffer_ = packed;
+    if (idArenaBuffer_ != 0) {  // the pack's ids follow the same sections to the same places
+        gl::GLuint packedId = 0;
+        gl::GenBuffers(1, &packedId);
+        gl::BindBuffer(gl::COPY_WRITE_BUFFER, packedId);
+        gl::BufferData(gl::COPY_WRITE_BUFFER, static_cast<gl::GLsizeiptr>(newCapacity * sizeof(std::uint16_t)), nullptr, gl::DYNAMIC_DRAW);
+        gl::BindBuffer(gl::COPY_READ_BUFFER, idArenaBuffer_);
+        std::uint32_t idAt = 0;
+        for (std::size_t i = 0; i < live.size(); ++i) {
+            gl::CopyBufferSubData(gl::COPY_READ_BUFFER, gl::COPY_WRITE_BUFFER, static_cast<gl::GLintptr>(oldBase[i] * sizeof(std::uint16_t)),
+                                  static_cast<gl::GLintptr>(idAt * sizeof(std::uint16_t)), static_cast<gl::GLsizeiptr>(live[i]->arenaVerts * sizeof(std::uint16_t)));
+            idAt += live[i]->arenaVerts;
+        }
+        gl::DeleteBuffers(1, &idArenaBuffer_);
+        idArenaBuffer_ = packedId;
+    }
     arenaUsed_ = at;
     arenaDead_ = 0;
     setupArenaVao();  // the VAO must point at the new buffer
@@ -615,6 +645,16 @@ void WorldRenderer::arenaGrow(std::size_t needed) {
     gl::DeleteBuffers(1, &arenaBuffer_);
     arenaBuffer_ = bigger;
     arenaCapacity_ = newCapacity;
+    if (idArenaBuffer_ != 0) {
+        gl::GLuint biggerId = 0;
+        gl::GenBuffers(1, &biggerId);
+        gl::BindBuffer(gl::COPY_WRITE_BUFFER, biggerId);
+        gl::BufferData(gl::COPY_WRITE_BUFFER, static_cast<gl::GLsizeiptr>(newCapacity * sizeof(std::uint16_t)), nullptr, gl::DYNAMIC_DRAW);
+        gl::BindBuffer(gl::COPY_READ_BUFFER, idArenaBuffer_);
+        gl::CopyBufferSubData(gl::COPY_READ_BUFFER, gl::COPY_WRITE_BUFFER, 0, 0, static_cast<gl::GLsizeiptr>(arenaUsed_ * sizeof(std::uint16_t)));
+        gl::DeleteBuffers(1, &idArenaBuffer_);
+        idArenaBuffer_ = biggerId;
+    }
     setupArenaVao();
 }
 
@@ -800,7 +840,7 @@ void WorldRenderer::requestSectionMesh(const SectionKey& key, float priority) {
     ++meshing_;
     meshPending_.insert(key);  // until its result is applied (uploadMesh): what sectionReady() looks at
     pool_.submit(priority, [this, key, gen, stamp = stampOf({key.x, key.z}), around = snapshotNeighborhood(level_, key.x, key.y, key.z)] {
-        MeshResult result{key, stamp, {}, 0, 0, 0, gen};
+        MeshResult result{key, stamp, {}, 0, 0, 0, gen, false, false, {}, {}, kVisibilityOpen, {}};
         const int ddx = key.x - playerChunkX_.load();
         const int ddz = key.z - playerChunkZ_.load();
         const int far = wantedRadius_.load() + 3;
@@ -951,6 +991,19 @@ void WorldRenderer::uploadMesh(MeshResult&& result) {
         gl::BindBuffer(gl::COPY_READ_BUFFER, stagingBuffer_);
         gl::BufferData(gl::COPY_READ_BUFFER, bytes, result.vertices.data(), gl::STREAM_DRAW);
         gl::CopyBufferSubData(gl::COPY_READ_BUFFER, gl::ARRAY_BUFFER, 0, static_cast<gl::GLintptr>(s.arenaBase) * static_cast<gl::GLintptr>(sizeof(MeshVertex)), bytes);
+    }
+    // The pack's mc_Entity ids: a second arena with one unsigned short per vertex, read only by the Iris pass (the common
+    // world shader never asks for attribute 7). With no pack the mesher leaves them empty and no buffer is made.
+    if (!result.entityIds.empty()) {
+        if (idArenaBuffer_ == 0) {
+            gl::GenBuffers(1, &idArenaBuffer_);
+            gl::BindBuffer(gl::ARRAY_BUFFER, idArenaBuffer_);
+            gl::BufferData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(arenaCapacity_ * sizeof(std::uint16_t)), nullptr, gl::DYNAMIC_DRAW);
+            setupArenaVao();
+        }
+        gl::BindBuffer(gl::ARRAY_BUFFER, idArenaBuffer_);
+        gl::BufferSubData(gl::ARRAY_BUFFER, static_cast<gl::GLintptr>(s.arenaBase * sizeof(std::uint16_t)), static_cast<gl::GLsizeiptr>(result.entityIds.size() * sizeof(std::uint16_t)),
+                          result.entityIds.data());
     }
     s.opaqueVertices = result.opaqueVertices;
     s.cutoutVertices = result.cutoutVertices;

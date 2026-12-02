@@ -126,7 +126,7 @@ void naturalUv(int face, double x, double y, double z, double& u, double& v) {
 
 std::int16_t q(double v) { return static_cast<std::int16_t>(std::lround(v * kMeshScale)); }
 
-MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0, std::uint16_t entityId = 0) {  // sky and blockLight 0..255
+MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0) {  // sky and blockLight 0..255
     MeshVertex m{};
     m.x = q(x);
     m.y = q(y);
@@ -141,7 +141,6 @@ MeshVertex makeVertex(double x, double y, double z, int layer, double u, double 
     m.sky = static_cast<std::uint8_t>(std::clamp(sky, 0, 255));
     m.block = static_cast<std::uint8_t>(std::clamp(blockLight, 0, 255));
     m.unused1 = 0;
-    m.entityId = entityId;
     return m;
 }
 
@@ -150,6 +149,14 @@ std::vector<MeshVertex>& listFor(SectionMesh& mesh, RenderType type) {
         case RenderType::Cutout: return mesh.cutout;
         case RenderType::Translucent: return mesh.translucent;
         default: return mesh.opaque;
+    }
+}
+
+std::vector<std::uint16_t>& idsFor(SectionMesh& mesh, RenderType type) {
+    switch (type) {
+        case RenderType::Cutout: return mesh.cutoutIds;
+        case RenderType::Translucent: return mesh.translucentIds;
+        default: return mesh.opaqueIds;
     }
 }
 
@@ -406,6 +413,7 @@ struct Mesher {
         lo[f.b] = b0;
         hi[f.b] = b0 + h;
         std::vector<MeshVertex>& out = listFor(mesh, type);
+        std::vector<std::uint16_t>& idList = idsFor(mesh, type);
         // Where the light is uneven the quad's diagonal follows the brighter pair of corners, as in the game, so the
         // dark corner does not smear across the face.
         const int first = (corners[0].ao + corners[2].ao > corners[1].ao + corners[3].ao) ? 1 : 0;
@@ -418,7 +426,8 @@ struct Mesher {
             double u = 0, v = 0;
             naturalUv(face, x, y, z, u, v);
             const Corner& c = corners[i];
-            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4, id));
+            out.push_back(makeVertex(x, y, z, layer, u, v, rgb, faceShade(face) * (1.0f - 0.2f * static_cast<float>(c.ao)), c.sky * 17 / 4, c.block * 17 / 4));
+            if (ids != nullptr) idList.push_back(id);
         }
         tagQuad(mesh, type, face);
     }
@@ -484,6 +493,7 @@ struct Mesher {
                 const float faceSh = quad.shade ? faceShade(quad.shadeFace >= 0 ? quad.shadeFace : quad.face) : 1.0f;
                 const RenderType qrt = (!cutoutLeaves && s.leaves) ? RenderType::Opaque : quad.type;
                 std::vector<MeshVertex>& out = listFor(mesh, qrt);
+                std::vector<std::uint16_t>& idList = idsFor(mesh, qrt);
                 if (smooth && quad.ao) {
                     // Smooth Lighting for a model quad, as the game does it (BlockModelLighter.prepareQuadAmbientOcclusion): light
                     // the four corners of the quad's facing (just like a cube face), then blend them per vertex by where the
@@ -535,7 +545,8 @@ struct Mesher {
                         out.push_back(makeVertex(x + quad.pos[static_cast<std::size_t>(i)][0] + dx, y + quad.pos[static_cast<std::size_t>(i)][1],
                                                  z + quad.pos[static_cast<std::size_t>(i)][2] + dz, quad.layer, quad.uv[static_cast<std::size_t>(i)][0],
                                                  quad.uv[static_cast<std::size_t>(i)][1], rgb, shade, static_cast<int>(std::lround(sky * 17.0 / 4.0)),
-                                                 static_cast<int>(std::lround(blk * 17.0 / 4.0)), id));
+                                                 static_cast<int>(std::lround(blk * 17.0 / 4.0))));
+            if (ids != nullptr) idList.push_back(id);
                     }
                 } else {
                     int sky255 = 255, block255 = 0;
@@ -543,7 +554,8 @@ struct Mesher {
                     for (int i = 0; i < 4; ++i) {
                         out.push_back(makeVertex(x + quad.pos[static_cast<std::size_t>(i)][0] + dx, y + quad.pos[static_cast<std::size_t>(i)][1],
                                                  z + quad.pos[static_cast<std::size_t>(i)][2] + dz, quad.layer, quad.uv[static_cast<std::size_t>(i)][0],
-                                                 quad.uv[static_cast<std::size_t>(i)][1], rgb, faceSh, sky255, block255, id));
+                                                 quad.uv[static_cast<std::size_t>(i)][1], rgb, faceSh, sky255, block255));
+            if (ids != nullptr) idList.push_back(id);
                     }
                 }
                 tagQuad(mesh, qrt, quad.axial ? quad.face : kAnyFacing);
@@ -597,6 +609,7 @@ struct Mesher {
         flatLight(x, y, z, kUp, sky255, block255);
         if (fluidState.isLava) block255 = 255;  // lava glows
         std::vector<MeshVertex>& out = listFor(mesh, fluidState.type);
+        std::vector<std::uint16_t>& idList = idsFor(mesh, fluidState.type);
         const bool aboveSame = isFluid(padded.flagsAt(x, y + 1, z), lava);
         double h[2][2];  // [cx][cz]
         for (int cx = 0; cx < 2; ++cx) {
@@ -617,7 +630,8 @@ struct Mesher {
                     u = (face == kEast) ? 16 - pz : (face == kWest) ? pz : (face == kNorth) ? 16 - px : px;
                     v = sel[1] ? 1.0 - heights[i] : 1.0;
                 }
-                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255, id));
+                out.push_back(makeVertex(px, py, pz, layer, u, v, rgb, faceShade(face), sky255, block255));
+            if (ids != nullptr) idList.push_back(id);
             }
             if (reversed) std::swap(out[first + 1], out[first + 3]);  // the same quad seen from the other side
             tagQuad(mesh, fluidState.type, kAnyFacing);  // (the tops are not flat: the corners have their own heights)

@@ -201,6 +201,12 @@ void BindVertexArray(GLuint id) {
     s.vao = id;
 }
 
+void DisableVertexAttribArray(GLuint index) {
+    // Vulkan has no per-attribute enable: the pipeline's vertex input state decides what is read. The only user is the Iris
+    // pass's attribute 7, and the Vulkan path does not run shader packs.
+    (void)index;
+}
+
 void EnableVertexAttribArray(GLuint index) {
     GlState& s = gls();
     if (s.vao == 0 || index >= kMaxAttribs) return;

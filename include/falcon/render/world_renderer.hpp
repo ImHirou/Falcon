@@ -210,7 +210,7 @@ public:
     [[nodiscard]] float farPlane() const { return lastFarPlane_; }
     // A shader pack whose gbuffers and shadow programs draw the chunks instead of the game's own
     // world shader (nullptr: the game's).
-    void setIris(IrisPipeline* pipeline) { iris_ = pipeline; }
+    void setIris(IrisPipeline* pipeline);
     // The sky and block light (0..15) of a block (full sky where no light is known yet).
     void lightAt(int x, int y, int z, int& sky, int& block) const;
     // The same with the light the player carries (a held torch) counted in: what lights things drawn near the player that are not part of a mesh (dropped items).
@@ -332,6 +332,7 @@ private:
         bool leafInterior = false;
         std::array<int, kFacingGroups> opaqueGroups{}, cutoutGroups{};
         std::uint64_t visibility = kVisibilityOpen;  // how the faces of the section connect (occlusion culling)
+        std::vector<std::uint16_t> entityIds;        // the pack's mc_Entity id per vertex, in the same order as vertices
     };
     struct ChunkResult {
         ChunkPos pos;
@@ -438,6 +439,9 @@ private:
     // The shared vertex arena: one buffer and one vertex array for every section.
     gl::GLuint arenaVao_ = 0;
     gl::GLuint arenaBuffer_ = 0;
+    // The shader pack's mc_Entity id, one unsigned short per arena vertex (attribute 7). Only made when a pack names block
+    // ids; the common 20-byte vertex has no room for it. It follows the arena's allocation and compaction exactly.
+    gl::GLuint idArenaBuffer_ = 0;
     gl::GLuint stagingBuffer_ = 0;  // new meshes are written here and copied into the arena by the GPU, so the CPU never waits for draws that use the arena
     std::size_t arenaCapacity_ = 0;  // vertices the buffer holds
     std::size_t arenaUsed_ = 0;      // bump pointer (vertices), including dead space

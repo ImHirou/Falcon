@@ -33,9 +33,8 @@ inline void bindVertexLayout() {
     gl::VertexAttribPointer(5, 1, gl::UNSIGNED_BYTE, 1, sizeof(MeshVertex), reinterpret_cast<const void*>(18));
     gl::EnableVertexAttribArray(6);
     gl::VertexAttribPointer(6, 1, gl::UNSIGNED_BYTE, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(19));
-    // The block's mc_Entity id (an unsigned short, not normalised: the ids run to 65535).
-    gl::EnableVertexAttribArray(7);
-    gl::VertexAttribPointer(7, 1, gl::UNSIGNED_SHORT, 0, sizeof(MeshVertex), reinterpret_cast<const void*>(20));
+    // Attribute 7 (the pack's mc_Entity id) is not part of MeshVertex any more: it is a buffer of its own that only the
+    // Iris pass binds (see WorldRenderer::uploadMesh and the Iris draw). The common vertex is 20 bytes.
 }
 
 
@@ -54,15 +53,18 @@ inline constexpr float kZenith[3] = {0.471f, 0.655f, 1.0f};
 template <typename Result>
 void packMesh(Result& result, SectionMesh&& mesh) {
     std::size_t room = kMaxQuadsPerSection * 4;
-    const auto take = [&](std::vector<MeshVertex>& list) {
+    const auto take = [&](std::vector<MeshVertex>& list, const std::vector<std::uint16_t>& ids, bool haveIds) {
         const std::size_t n = std::min(list.size(), room) / 4 * 4;
         result.vertices.insert(result.vertices.end(), list.begin(), list.begin() + static_cast<std::ptrdiff_t>(n));
+        if (haveIds) result.entityIds.insert(result.entityIds.end(), ids.begin(), ids.begin() + static_cast<std::ptrdiff_t>(n));
         room -= n;
         return static_cast<int>(n);
     };
-    const auto takeSorted = [&](std::vector<MeshVertex>& list, const std::vector<std::uint8_t>& faces, std::array<int, kFacingGroups>& groups) {
+    const auto takeSorted = [&](std::vector<MeshVertex>& list, const std::vector<std::uint8_t>& faces, const std::vector<std::uint16_t>& ids,
+                                std::array<int, kFacingGroups>& groups) {
         const std::size_t quads = list.size() / 4;
         const bool tagged = faces.size() == quads;
+        const bool haveIds = ids.size() == list.size();
         std::array<std::size_t, kFacingGroups> count{};
         for (std::size_t q = 0; q < quads; ++q) ++count[tagged ? std::min<std::size_t>(faces[q], kFacingGroups - 1) : kFacingGroups - 1];
         std::array<std::size_t, kFacingGroups> next{};
@@ -73,7 +75,9 @@ void packMesh(Result& result, SectionMesh&& mesh) {
         }
         // Reused by the thread from one section to the next (the pack stage was allocating two of these per mesh).
         thread_local std::vector<MeshVertex> sorted;
+        thread_local std::vector<std::uint16_t> sortedIds;
         sorted.resize(list.size());
+        sortedIds.resize(list.size());
         for (std::size_t q = 0; q < quads; ++q) {
             const std::size_t g = tagged ? std::min<std::size_t>(faces[q], kFacingGroups - 1) : kFacingGroups - 1;
             const std::size_t to = next[g]++ * 4;
@@ -81,9 +85,10 @@ void packMesh(Result& result, SectionMesh&& mesh) {
             for (std::size_t i = 0; i < 4; ++i) {
                 sorted[to + i] = list[q * 4 + i];
                 sorted[to + i].face = face;
+                if (haveIds) sortedIds[to + i] = ids[q * 4 + i];
             }
         }
-        const int taken = take(sorted);
+        const int taken = take(sorted, sortedIds, haveIds);
         // (If the list was cut short at the end, the last directions lose their share.)
         std::size_t left = static_cast<std::size_t>(taken);
         for (std::size_t g = 0; g < kFacingGroups; ++g) {
@@ -94,9 +99,10 @@ void packMesh(Result& result, SectionMesh&& mesh) {
         return taken;
     };
     result.vertices.reserve(mesh.vertexCount());
-    result.opaqueVertices = takeSorted(mesh.opaque, mesh.opaqueFace, result.opaqueGroups);
-    result.cutoutVertices = takeSorted(mesh.cutout, mesh.cutoutFace, result.cutoutGroups);
-    result.translucentVertices = take(mesh.translucent);
+    result.entityIds.reserve(mesh.vertexCount());
+    result.opaqueVertices = takeSorted(mesh.opaque, mesh.opaqueFace, mesh.opaqueIds, result.opaqueGroups);
+    result.cutoutVertices = takeSorted(mesh.cutout, mesh.cutoutFace, mesh.cutoutIds, result.cutoutGroups);
+    result.translucentVertices = take(mesh.translucent, mesh.translucentIds, mesh.translucentIds.size() == mesh.translucent.size());
 }
 
 }  // namespace falcon
