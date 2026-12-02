@@ -305,6 +305,7 @@ void GameSession::interact(double dt, bool active) {
     useRawO_ = useDown;
     bool attack = services_.options.toggleAttack ? attackLatched_ : attackDown;
     const bool use = services_.options.toggleUse ? useLatched_ : useDown;
+    bool hitEntity = false;  // this click hit a mob, not the block behind it
     useHeld_ = use;
     const bool pressed = attack;
     const bool freshPress = pressed && !digHeld_;
@@ -319,6 +320,7 @@ void GameSession::interact(double dt, bool active) {
                 sinceAttack_ = 0;  // the cooldown starts over on the client too, like the server's answer
             }
             attack = false;
+            hitEntity = true;
             breakCooldown_ = kRepeatDelay;  // one click = one hit, not two
         }
     }
@@ -333,6 +335,7 @@ void GameSession::interact(double dt, bool active) {
                 sinceAttack_ = 0;
             }
             attack = false;
+            hitEntity = true;
             breakCooldown_ = kRepeatDelay;  // one click = one hit, not two
         }
     }
@@ -354,7 +357,7 @@ void GameSession::interact(double dt, bool active) {
         }
     }
     if (info_.gameType >= 2) return;
-    if (!attack) {
+    if (!attack && !hitEntity) {  // (a mob hit keeps the cooldown it just set, so the click cannot dig the block behind it)
         breakCooldown_ = 0.0;
         stopDigging();
     }
