@@ -355,7 +355,7 @@ private:
     // Leaf level of detail: leaf faces hidden between two leaf blocks are only made within this many chunks of the player (a forest has
     // several times more of them than anything else, and from further than this they cannot be told apart). Sections that cross the
     // line are built again, with a margin so that walking along it does not build them over and over.
-    static constexpr int kLeafDetailChunks = 6;
+    static constexpr int kLeafDetailChunks = 4;
     static constexpr int kLeafDetailMargin = 2;
     [[nodiscard]] bool leafLodFor(const SectionKey& key) const;
     void refreshLeafDetail();
