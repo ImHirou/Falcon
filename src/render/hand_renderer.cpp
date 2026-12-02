@@ -604,11 +604,12 @@ void HandRenderer::renderItemInHand(WorldRenderer& world, const Matrix4f& viewPr
     const HeldModel& model = modelFor(stack);
     if (model.empty) return;
     gl::Enable(gl::DEPTH_TEST);
-    // The item is a plate a pixel thick: a face for each side, wound opposite ways. The y flip below turns the model over, which reverses every
-    // winding, so the front is CW here; culled as Back, the far face is dropped and the item is seen once, not twice.
+    // The item is a plate a pixel thick: a face for each side, wound opposite ways. It is drawn with the model's own
+    // winding (the same as the first-person path, front-face CCW), so back-face culling keeps the far face out and
+    // the item is seen once, not twice; a block is a closed box and shows its outside.
     gl::Enable(gl::CULL_FACE);
     gl::CullFace(gl::BACK);
-    gl::FrontFace(gl::CW);
+    gl::FrontFace(gl::CCW);
     gl::Disable(gl::BLEND);
     M4 armPlace;
     armPlace.m = arm;
