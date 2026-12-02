@@ -1,10 +1,12 @@
-// Everything the page states as a number lives here, with where it comes from. The measurements are those of docs/vs-vanilla.md (docs/benchmarks/vs-vanilla.json) and
-// docs/performance.md; change them together with those files.
+// Everything the page states as a number lives here, with where it comes from. The measurements are those of
+// docs/vs-vanilla.md (docs/benchmarks/vs-vanilla.json) and docs/performance.md; change them together with those files.
 
 export const VERSION = '1.4.1';
 export const REPO = 'https://github.com/itarqos5/Falcon';
 export const RELEASE = 'https://github.com/itarqos5/Falcon/releases/latest';
 export const LAUNCHER_SIZE = '9.5 MB';
+
+export const platforms = ['Windows 10 / 11', 'Linux (glibc 2.35+)', 'macOS (Apple Silicon & Intel)'];
 
 // Seconds from starting the program to being in a new world (render distance 8, same seed).
 export const startup = {
@@ -48,7 +50,7 @@ export const caveats = [
   },
   {
     title: 'Windows only.',
-    text: 'Everything measured on this page was measured on Windows. The Linux build has not been benchmarked.',
+    text: 'Everything measured on this page was measured on Windows. The Linux and macOS builds have not been benchmarked.',
   },
   {
     title: 'Same options.',
@@ -57,10 +59,30 @@ export const caveats = [
 ];
 
 export const features = [
-  { title: 'The game’s own menus', text: 'Title screen, world list, options, resource packs, the pause menu: drawn from the game’s own pictures, sizes and layout rules.' },
-  { title: 'Singleplayer worlds', text: 'Terrain from a port of the game’s world generator (the same seed gives the same land), caves and ores, survival and creative, crafting, chests, furnaces, elytra and food.' },
-  { title: 'Multiplayer', text: 'Joins servers of version 26.3 in online or offline mode. Other players are drawn as the game draws them: skins, capes, armor, elytra, swimming, sleeping, crossbows.' },
-  { title: 'A small launcher', text: 'Signs you in with Microsoft, checks that you own the game, downloads the game’s files from Mojang, and starts Falcon. About 10 MB on Windows and 17 MB on Linux (the game client is inside it).' },
+  {
+    title: 'The game’s own menus',
+    text: 'Title screen, world list, options, resource packs, the pause menu: drawn from the game’s own pictures, sizes and layout rules, not a lookalike.',
+  },
+  {
+    title: 'Singleplayer worlds',
+    text: 'Terrain from a port of the game’s world generator (the same seed gives the same land), caves and ores, survival and creative, crafting, chests, furnaces, beds, redstone parts and food.',
+  },
+  {
+    title: 'Multiplayer',
+    text: 'Joins servers of version 26.3 in online or offline mode. Other players are drawn as the game draws them: skins, capes, armor, elytra, swimming, sleeping, crossbows.',
+  },
+  {
+    title: 'Shader packs (in progress)',
+    text: 'Iris and BSL packs load and render much further than before, including block.properties mc_Entity ids, shadows and water. It is not finished yet; treat it as a preview.',
+  },
+  {
+    title: 'Native by design',
+    text: 'C++20 with OpenGL 3.3/4.5 and an optional Vulkan renderer. No Java, no JVM, no garbage collector — the launcher is about 10 MB on Windows.',
+  },
+  {
+    title: 'Your files, your account',
+    text: 'The launcher signs in with Microsoft, checks that the account owns Java Edition, and downloads the game’s own files from Mojang. Falcon ships no Minecraft assets or code.',
+  },
 ];
 
 export const shots = [
@@ -70,25 +92,45 @@ export const shots = [
   { src: '/chasm.jpg', alt: 'A chasm in Falcon', caption: 'Caves and a chasm' },
 ];
 
+export const changelog = [
+  {
+    version: '1.4.1',
+    date: '2 December 2026',
+    summary: 'Shader packs, a smaller vertex, and a long list of first-person and gameplay fixes.',
+    items: [
+      'Iris/BSL shader packs render much further: gbuffers, deferred and shadow passes, water, sky, depth, block.properties mc_Entity ids. Still in progress.',
+      'The mesh vertex is 20 bytes instead of 22, cutting mesh memory by about 9%.',
+      'Chunk and LOD workers now scale with the CPU; faster biome lookup and aquifer; block edits relight only what they can change.',
+      'Third-person held items follow the Main Hand option and are no longer flipped; first-person offhand fixed; entities, arms and held items fog with the world.',
+      'Clouds sit at the world cloud height and follow you; break particles and mob shadows fixed.',
+      'Beds, note blocks, jukeboxes, spawn eggs, comparators and pistons; menu-click and mob-hit click bugs fixed; the window takes focus on launch.',
+    ],
+  },
+];
+
 export const missing = [
-  'Mobs, villagers and trading, structures, day and night, weather and clouds in singleplayer',
+  'Structures, villages, villagers and trading',
   'The anvil, enchanting table, brewing stand and most other windows',
-  'The effects of potions and food, and the crumbs when eating',
-  'Redstone beyond levers, doors and buttons',
-  'Steering mounts other than boats in multiplayer; multiplayer has so far been tried mostly against a test server in offline mode',
-  'macOS: not yet (Windows and Linux only for now)',
+  'Potion and food effects, and the crumbs when eating',
+  'Redstone beyond levers, doors, buttons, comparators and pistons',
+  'Steering mounts other than boats',
+  'Multiplayer has so far been tried mostly against a test server in offline mode',
 ];
 
 export const faq = [
   { q: 'Is Falcon made by Mojang or Microsoft?', a: 'No. It is an independent project, not approved by or connected to Mojang or Microsoft. “Minecraft” is a trademark of Mojang Synergies AB.' },
   {
     q: 'Which systems does it run on?',
-    a: 'Windows 10 and 11, and 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later, current Arch). The Linux launcher shows its window with WebKitGTK 4.1 (on Debian and Ubuntu: sudo apt install libwebkit2gtk-4.1-0). There is no macOS version.',
+    a: 'Windows 10 and 11, 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later, current Arch), and macOS on Apple Silicon or Intel. The Linux launcher shows its window with WebKitGTK 4.1 (on Debian and Ubuntu: sudo apt install libwebkit2gtk-4.1-0). The macOS launcher is unsigned, so the first time you open it, right-click it and choose Open.',
   },
   { q: 'Do I need to buy Minecraft?', a: 'Yes. The launcher only works for a Microsoft account that owns Minecraft: Java Edition, and the client checks it again before it opens.' },
   {
     q: 'What does the launcher download?',
     a: 'The game’s pictures, sounds and languages from Mojang’s own servers, for your account, and Falcon’s data tables (about 2.4 MB, a zip on this project’s GitHub release) which it checks against a hash it carries. The tables are derived from the game’s data: block and item numbers, shapes, facts. No textures, sounds or code.',
+  },
+  {
+    q: 'Do shader packs work?',
+    a: 'Mostly, and better every release — but not 100% yet. 1.4.1 gets Iris and BSL packs much further (programs, uniforms, shadows, water, sky, depth and block ids). Expect a few missing features; it is a preview, not a finished shader engine.',
   },
   { q: 'Why does the sign-in page say “Minecraft”?', a: 'Falcon uses the Minecraft launcher’s public sign-in identity, as other third-party launchers do, so no registration is needed. Falcon is not an approved application of Mojang’s, and Mojang could change what that identity accepts.' },
   { q: 'Can I use it on a server?', a: 'It joins servers of version 26.3. Some servers kick unknown clients and anti-cheat plugins may object to it; use it at your own risk.' },
