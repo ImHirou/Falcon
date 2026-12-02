@@ -51,7 +51,7 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
         if (m.dead() || !MobRenderer::supports(m.species->id)) continue;
         const int cx = chunkOf(static_cast<int>(std::floor(m.x)));
         const int cz = chunkOf(static_cast<int>(std::floor(m.z)));
-        if (!renderer_.isChunkRendered(cx, cz)) continue;
+        if (!renderer_.isChunkVisible(cx, cz)) continue;
         const double dx = m.x - camPos[0], dz = m.z - camPos[2];
         if (dx * dx + dz * dz > maxDistSq) continue;
         MobPose pose;
@@ -87,7 +87,7 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
     for (const Projectile& p : mobSim_->projectiles()) {
         const int cx = chunkOf(static_cast<int>(std::floor(p.x)));
         const int cz = chunkOf(static_cast<int>(std::floor(p.z)));
-        if (!renderer_.isChunkRendered(cx, cz)) continue;
+        if (!renderer_.isChunkVisible(cx, cz)) continue;
         const double dx = p.x - camPos[0], dz = p.z - camPos[2];
         if (dx * dx + dz * dz > maxDistSq) continue;
         if (p.kind == Projectile::Kind::Arrow) {

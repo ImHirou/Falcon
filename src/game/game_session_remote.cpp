@@ -968,7 +968,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
     for (const auto& [id, p] : remote_->players()) {
         const int cx = chunkOf(static_cast<int>(std::floor(p.x)));
         const int cz = chunkOf(static_cast<int>(std::floor(p.z)));
-        if (!renderer_.isChunkRendered(cx, cz)) continue;
+        if (!renderer_.isChunkVisible(cx, cz)) continue;
         const double dx = p.x - camPos[0], dz = p.z - camPos[2];
         if (dx * dx + dz * dz > maxDistSq) continue;
         if (!remote_->isPlayerEntity(p)) {  // a mob: its model and picture by its type
