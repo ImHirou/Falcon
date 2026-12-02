@@ -235,8 +235,11 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
             BodyHands hands;
             body_->render(renderer_.viewProjection(), camPos, pose, &hands);
             if (hands.valid) {
-                hand_.renderItemInHand(renderer_, renderer_.viewProjection(), inventory_.selectedItem(), hands.right, false, sky, block);
-                hand_.renderItemInHand(renderer_, renderer_.viewProjection(), inventory_.offhand(), hands.left, true, sky, block);
+                // The selected item goes in the main arm (Main Hand option) and the offhand in the other, each with its own
+                // side's display transform. Hanging both on fixed arms turned a left-handed player's sword over on the wrong arm.
+                const bool mainRight = services_.options.mainHandRight;
+                hand_.renderItemInHand(renderer_, renderer_.viewProjection(), inventory_.selectedItem(), mainRight ? hands.right : hands.left, !mainRight, sky, block);
+                hand_.renderItemInHand(renderer_, renderer_.viewProjection(), inventory_.offhand(), mainRight ? hands.left : hands.right, mainRight, sky, block);
             }
         }
     }
