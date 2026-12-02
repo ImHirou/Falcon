@@ -33,26 +33,34 @@ inline std::string format(const char* pattern, ...) {
     return buffer;
 }
 
+// How many logical processors the PC has (hardware_concurrency() may report 0 if it cannot tell).
+inline unsigned logicalCores() { return std::max(1u, std::thread::hardware_concurrency()); }
 // The Highest FPS Test (falcon/game/fps_test.hpp) makes every job the game hands out use every core of the PC, where it otherwise leaves one or two free.
-inline unsigned everyCore() { return std::max(2u, std::thread::hardware_concurrency()); }
-// Chunks are made and meshed on this many threads: about half the logical cores (min 3, max 8), so loading and
-// terrain fill-in are quick while the main and render threads - and anything else running - still keep cores.
+inline unsigned everyCore() { return std::max(2u, logicalCores()); }
+// Chunk generation and meshing scale with the processor: every logical processor but two (one on a small
+// PC) takes jobs while the game is played. The rest is left to the frame thread, the driver and whatever
+// else runs; the workers are below-normal priority, so the frame thread takes its core back at once when it
+// needs it. The cap only keeps a very wide PC from oversubscribing memory bandwidth.
 inline unsigned workerCount() {
-    if (fps_test::useAllCores()) return std::clamp(everyCore(), 3u, 32u);
-    return std::clamp(std::thread::hardware_concurrency() / 2, 3u, 8u);
+    const unsigned cores = logicalCores();
+    if (fps_test::useAllCores()) return std::clamp(cores, 3u, 32u);
+    const unsigned leave = cores >= 6 ? 2u : (cores >= 3 ? 1u : 0u);
+    return std::clamp(cores - leave, 1u, 24u);
 }
-// ... and while the world loads (the loading screen: nothing else is going on) all but two of them, at below-normal priority.
+// ... and while the world loads (the loading screen: nothing else is going on) every processor but one,
+// at below-normal priority.
 inline unsigned loadWorkerCount() {
-    if (fps_test::useAllCores()) return std::clamp(everyCore(), 3u, 32u);
-    return std::clamp(std::thread::hardware_concurrency() > 2 ? std::thread::hardware_concurrency() - 2 : 1u, workerCount(), 16u);
+    const unsigned cores = logicalCores();
+    if (fps_test::useAllCores()) return std::clamp(cores, 3u, 32u);
+    return std::clamp(cores > 1 ? cores - 1 : 1u, workerCount(), 32u);
 }
-// ... and while LOD tiles are being made (just arrived, or flying fast): every core but one (at most 32), until the tiles are there. One tile is shared out over those
+// ... and while LOD tiles are being made (just arrived, or flying fast): the same, until the tiles are there. One tile is shared out over those
 // threads (render/lod_renderer.cpp hands each a band of its rows), so the horizon fills in at the rate of the slowest band rather than of one tile. The threads run at
 // below-normal priority.
 inline unsigned lodWorkerCount() {
-    if (fps_test::useAllCores()) return std::clamp(everyCore(), 3u, 32u);
-    const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
-    return std::clamp(cores - 1, workerCount(), 32u);
+    const unsigned cores = logicalCores();
+    if (fps_test::useAllCores()) return std::clamp(cores, 3u, 32u);
+    return std::clamp(cores > 1 ? cores - 1 : 1u, workerCount(), 32u);
 }
 
 // A body that glides with elytra (AvatarRenderer.setupRotations, HumanoidModel.setupAnim): the body leans over as it picks up speed (in the first 10 ticks), turns toward where it

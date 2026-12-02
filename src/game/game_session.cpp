@@ -155,7 +155,10 @@ GameSession::GameSession(ScreenServices& services, const ResourceManager& resour
       itemIcons_(models_),
       hand_(resources, models_, itemIcons_),
       overworld_(makeOverworld(resources, *registry_, info)),
-      renderer_(models_, info.seed, info.style, loadWorkerCount(), overworld_) {
+      // The pool holds every core the Highest FPS Test may activate; setActiveWorkers() decides how many
+      // take jobs: all but one while loading, all but two while playing, and every core for the test.
+      renderer_(models_, info.seed, info.style, std::clamp(everyCore(), 3u, 32u), overworld_) {
+    falcon::log::line("chunk workers: %u of %u logical processors (%u while loading, %u for LODs)\n", workerCount(), logicalCores(), loadWorkerCount(), lodWorkerCount());
     (void)loadItems(services, resources, *registry_);
     dataRoot_ = resources.dataRoot();
     advancementTree_ = AdvancementTree::load(dataRoot_);
@@ -706,7 +709,7 @@ void GameSession::update(double dt, bool active, int framebufferWidth, int frame
                 services_.mods->joined();
             }
             completeArrival();
-            renderer_.setActiveWorkers(workerCount());  // playing: about half of the PC (it all made the spawn area)
+            renderer_.setActiveWorkers(workerCount());  // playing: every processor but two (it all made the spawn area)
             progress_ = smoothedProgress_ = 1.0f;
             if (timedOut && !loaded) falcon::log::line("the spawn area did not finish loading in %.0f s: starting anyway\n", loadElapsed_);
             falcon::log::line("spawn area loaded in %.2f s\n", loadElapsed_);
