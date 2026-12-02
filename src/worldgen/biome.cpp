@@ -488,18 +488,6 @@ std::int64_t RTree::distance(const Node& n, const std::int64_t* t) {
     return sum;
 }
 
-std::int64_t RTree::distanceWithin(const Node& n, const std::int64_t* t, std::int64_t limit) {
-    std::int64_t sum = 0;
-    for (int k = 0; k < kDims; ++k) {
-        const std::int64_t d1 = t[k] - n.hi[k];
-        const std::int64_t d2 = n.lo[k] - t[k];
-        const std::int64_t d = d1 > 0 ? d1 : (d2 > 0 ? d2 : 0);
-        sum += d * d;
-        if (sum > limit) return limit == std::numeric_limits<std::int64_t>::max() ? sum : limit + 1;
-    }
-    return sum;
-}
-
 std::int32_t RTree::searchNode(std::int32_t node, const std::int64_t* t, std::int32_t best) const {
     const Node& n = nodes_[static_cast<std::size_t>(node)];
     if (n.count == 0) return node;
@@ -534,9 +522,43 @@ BiomeId RTree::search(const TargetPoint& t, RTreeCache& cache) const {
     return leaf < 0 ? kNoBiome : nodes_[static_cast<std::size_t>(leaf)].biome;
 }
 
+// The depth is the only climate dimension that changes down a chunk column (the other five noises
+// have y_scale 0.0 and the offset is 0); its index in the target array {T, H, C, E, D, W, offset}.
+constexpr int kDepthDim = 4;
+
+std::int64_t RTree::constPartial(RTreeCache& cache, std::int32_t node) const {
+    const auto i = static_cast<std::size_t>(node);
+    if (cache.constStamp[i] == cache.column) return cache.constPartial[i];
+    const Node& n = nodes_[i];
+    std::int64_t sum = 0;
+    for (int k = 0; k < kDims; ++k) {
+        if (k == kDepthDim) continue;
+        const std::int64_t d1 = cache.fixed[k] - n.hi[k];
+        const std::int64_t d2 = n.lo[k] - cache.fixed[k];
+        const std::int64_t d = d1 > 0 ? d1 : (d2 > 0 ? d2 : 0);
+        sum += d * d;
+    }
+    cache.constStamp[i] = cache.column;
+    cache.constPartial[i] = sum;
+    return sum;
+}
+
+std::int64_t RTree::distanceForCompare(std::int32_t node, const std::int64_t* t, std::int64_t limit, RTreeCache& cache) const {
+    const std::int64_t partial = constPartial(cache, node);
+    const auto tooFar = [limit](std::int64_t sum) { return limit == std::numeric_limits<std::int64_t>::max() ? sum : limit + 1; };
+    if (partial > limit) return tooFar(partial);
+    const Node& n = nodes_[static_cast<std::size_t>(node)];
+    const std::int64_t d1 = t[kDepthDim] - n.hi[kDepthDim];
+    const std::int64_t d2 = n.lo[kDepthDim] - t[kDepthDim];
+    const std::int64_t d = d1 > 0 ? d1 : (d2 > 0 ? d2 : 0);
+    const std::int64_t sum = partial + d * d;
+    if (sum > limit) return tooFar(sum);
+    return sum;
+}
+
 // The minimum over (fitness, depth-first rank): a subtree box can only hold a better pair when its distance is smaller, or
 // equal while it holds a leaf of a lower rank than the best so far.
-void RTree::descendCanonical(std::int32_t node, const std::int64_t* t, std::int32_t& best, std::int64_t& bestDist) const {
+void RTree::descendCanonical(std::int32_t node, const std::int64_t* t, std::int32_t& best, std::int64_t& bestDist, RTreeCache& cache) const {
     const Node& n = nodes_[static_cast<std::size_t>(node)];
     if (n.count == 0) {
         const std::int64_t d = distance(n, t);
@@ -550,17 +572,40 @@ void RTree::descendCanonical(std::int32_t node, const std::int64_t* t, std::int3
     for (std::int32_t i = 0; i < n.count; ++i) {
         const Node& c = nodes_[static_cast<std::size_t>(kids[i])];
         // (Only the comparison with bestDist matters here; the leaf below sets bestDist with its exact distance.)
-        const std::int64_t d = distanceWithin(c, t, bestDist);
-        if (d < bestDist || (d == bestDist && (best < 0 || c.minRank < nodes_[static_cast<std::size_t>(best)].minRank))) descendCanonical(kids[i], t, best, bestDist);
+        const std::int64_t d = distanceForCompare(kids[i], t, bestDist, cache);
+        if (d < bestDist || (d == bestDist && (best < 0 || c.minRank < nodes_[static_cast<std::size_t>(best)].minRank))) descendCanonical(kids[i], t, best, bestDist, cache);
     }
 }
 
 std::int32_t RTree::searchLeafCanonical(const TargetPoint& t, RTreeCache& cache) const {
     if (root_ < 0) return -1;
     const std::int64_t tv[kDims] = {t.temperature, t.humidity, t.continentalness, t.erosion, t.depth, t.weirdness, 0};
+    // A new chunk column: everything but depth changed, so the per-node non-depth parts are remade.
+    bool newColumn = !cache.haveFixed;
+    if (!newColumn) {
+        for (int k = 0; k < kDims; ++k) {
+            if (k != kDepthDim && cache.fixed[k] != tv[k]) {
+                newColumn = true;
+                break;
+            }
+        }
+    }
+    if (newColumn) {
+        for (int k = 0; k < kDims; ++k) cache.fixed[k] = tv[k];
+        cache.haveFixed = true;
+        if (cache.constPartial.size() != nodes_.size()) {
+            cache.constStamp.assign(nodes_.size(), 0u);
+            cache.constPartial.assign(nodes_.size(), 0);
+            cache.column = 0;
+        }
+        if (++cache.column == 0) {  // wrapped: every stamp is stale again
+            std::fill(cache.constStamp.begin(), cache.constStamp.end(), 0u);
+            cache.column = 1;
+        }
+    }
     std::int32_t best = cache.lastLeaf;
     std::int64_t bestDist = best < 0 ? std::numeric_limits<std::int64_t>::max() : distance(nodes_[static_cast<std::size_t>(best)], tv);
-    descendCanonical(root_, tv, best, bestDist);
+    descendCanonical(root_, tv, best, bestDist, cache);
     cache.lastLeaf = best;
     return best;
 }

@@ -113,6 +113,15 @@ struct ParameterList {
 // search and wins exact fitness ties, so the caller owns that state (RTreeCache) and passes it in.
 struct RTreeCache {
     std::int32_t lastLeaf = -1;
+    // The part of a node's box distance that depends only on the climate dimensions other than depth
+    // (temperature, humidity, continentalness, erosion, weirdness, offset). The six other dimensions
+    // are the same down a chunk column, so a column's searches reuse that part per node and only add
+    // the depth term.
+    std::array<std::int64_t, kDims> fixed{};
+    std::vector<std::uint32_t> constStamp;  // per node: the column its partial distance was made for
+    std::vector<std::int64_t> constPartial; // per node: sum of squares over the non-depth dimensions
+    std::uint32_t column = 0;
+    bool haveFixed = false;
 };
 
 class RTree {
@@ -150,12 +159,13 @@ private:
         BiomeId biome = kNoBiome;
     };
     [[nodiscard]] static std::int64_t distance(const Node& n, const std::int64_t* t);
-    // The same, but only the comparison with `limit` matters: once the partial sum is already greater than `limit` the
-    // answer is a value greater than `limit`, so the rest of the dimensions are not added. A pruned child costs one or
-    // two dimensions instead of seven (the descent is the dearest part of making a chunk).
-    [[nodiscard]] static std::int64_t distanceWithin(const Node& n, const std::int64_t* t, std::int64_t limit);
     [[nodiscard]] std::int32_t searchNode(std::int32_t node, const std::int64_t* t, std::int32_t best) const;
-    void descendCanonical(std::int32_t node, const std::int64_t* t, std::int32_t& best, std::int64_t& bestDist) const;
+    // The non-depth part of a node's box distance for the current column (made once, then reused).
+    [[nodiscard]] std::int64_t constPartial(RTreeCache& cache, std::int32_t node) const;
+    // A node's box distance for one search, from the cached non-depth part and the depth term; a
+    // value greater than `limit` means the node cannot win and the depth term is not even needed.
+    [[nodiscard]] std::int64_t distanceForCompare(std::int32_t node, const std::int64_t* t, std::int64_t limit, RTreeCache& cache) const;
+    void descendCanonical(std::int32_t node, const std::int64_t* t, std::int32_t& best, std::int64_t& bestDist, RTreeCache& cache) const;
 
     std::vector<Node> nodes_;               // leaves first (in list order), then sub-trees
     std::vector<std::int32_t> childIndex_;
