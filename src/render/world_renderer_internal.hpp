@@ -71,7 +71,9 @@ void packMesh(Result& result, SectionMesh&& mesh) {
             next[g] = at;
             at += count[g];
         }
-        std::vector<MeshVertex> sorted(list.size());
+        // Reused by the thread from one section to the next (the pack stage was allocating two of these per mesh).
+        thread_local std::vector<MeshVertex> sorted;
+        sorted.resize(list.size());
         for (std::size_t q = 0; q < quads; ++q) {
             const std::size_t g = tagged ? std::min<std::size_t>(faces[q], kFacingGroups - 1) : kFacingGroups - 1;
             const std::size_t to = next[g]++ * 4;
