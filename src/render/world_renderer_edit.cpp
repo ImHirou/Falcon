@@ -14,6 +14,19 @@
 // WorldRenderer: changing blocks, the light at a place, and what the generator says about the spawn.
 
 namespace falcon {
+namespace {
+
+// Light reaches at most 15 blocks sideways: it loses a level a block (the sky's free move is downward
+// only). So a chunk whose nearest cell is more than 15 blocks away in x+z cannot change because of an
+// edit at (x, z) - the diagonal chunks usually cannot, and the ones two chunks away never can.
+bool lightReaches(const ChunkPos& chunk, int x, int z) {
+    const int x0 = chunk.x * 16, z0 = chunk.z * 16;
+    const int dx = x < x0 ? x0 - x : (x >= x0 + 16 ? x - (x0 + 15) : 0);
+    const int dz = z < z0 ? z0 - z : (z >= z0 + 16 ? z - (z0 + 15) : 0);
+    return dx + dz <= 15;
+}
+
+}  // namespace
 
 void WorldRenderer::meshNow(const SectionKey& key) {
     const ChunkPos pos{key.x, key.z};
@@ -32,7 +45,13 @@ void WorldRenderer::meshNow(const SectionKey& key) {
 }
 
 bool WorldRenderer::setBlock(int x, int y, int z, Block block) {
+    const Block previous = level_.block(x, y, z);
     if (!level_.setBlock(x, y, z, block)) return false;
+    // The light is the fixed point of "one level less a block, more where the block dims it, plus what
+    // blocks give off". Two blocks that dim and give off the same leave it exactly as it was - stone for
+    // dirt, a redstone part that only changed its powered state, most furniture - so nothing is relit.
+    const bool lightChanges = blockRegistry().state(previous).dampening != blockRegistry().state(block).dampening ||
+                              blockRegistry().state(previous).emission != blockRegistry().state(block).emission;
     if (edits_) edits_->set(x, y, z, block);
     ++blockEdits_;  // the carried light may now reach round a corner, or stop at a wall
     const int lx = x & 15;
@@ -54,15 +73,26 @@ bool WorldRenderer::setBlock(int x, int y, int z, Block block) {
         for (const SectionKey& k : touched) {
             if (std::find(batchTouched_.begin(), batchTouched_.end(), k) == batchTouched_.end()) batchTouched_.push_back(k);
         }
-        for (int dz = -1; dz <= 1; ++dz) {
-            for (int dx = -1; dx <= 1; ++dx) batchLight_.insert({cx + dx, cz + dz});
+        if (lightChanges) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const ChunkPos c{cx + dx, cz + dz};
+                    if (lightReaches(c, x, z)) batchLight_.insert(c);
+                }
+            }
         }
         return true;
     }
     for (const SectionKey& k : touched) meshNow(k);
-    // The light changes too (a torch, a roof, a hole in the ground): redo it for the chunk and the ones around it.
-    for (int dz = -1; dz <= 1; ++dz) {
-        for (int dx = -1; dx <= 1; ++dx) requestLight({cx + dx, cz + dz}, true);
+    // The light changes too (a torch, a roof, a hole in the ground): redo it for the chunk and the ones
+    // the edit can reach, but only if the edit changes what dims or gives off light at all.
+    if (lightChanges) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const ChunkPos c{cx + dx, cz + dz};
+                if (lightReaches(c, x, z)) requestLight(c, true);
+            }
+        }
     }
     return true;
 }
