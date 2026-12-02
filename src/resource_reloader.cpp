@@ -240,7 +240,7 @@ std::unique_ptr<ResourceReloader::Job> ResourceReloader::prepare(const Request& 
     }
 
     const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-    runParallel(tasks, std::min(4u, std::max(2u, cores / 2)));
+    runParallel(tasks, std::min(8u, std::max(2u, cores)));
     if (superseded()) return nullptr;
 
     for (const auto& texture : job->textures) job->resourceCount += texture.image ? 1 : 0;

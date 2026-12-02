@@ -272,7 +272,8 @@ int Client::run() {
         std::string code;
         std::string warning;  // set when the chosen language could not be loaded and English was used
     };
-    TaskPool loader(std::clamp(std::thread::hardware_concurrency() / 3, 2u, 4u));  // leaves the cores the main thread needs
+    // As many decoders as the PC can run beside the main thread (the panorama, language, font, sounds and badge load at once).
+    TaskPool loader(std::clamp(std::thread::hardware_concurrency() > 1 ? std::thread::hardware_concurrency() - 1 : 1u, 2u, 8u));
     // The six panorama pictures are the longest jobs, so they go first.
     std::array<std::future<std::optional<Image>>, 6> faceLoad;
     for (unsigned face = 0; face < faceLoad.size(); ++face) {
