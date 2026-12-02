@@ -281,20 +281,30 @@ void GameSession::interact(double dt, bool active) {
     if (!active) {  // a screen open lets go of a toggled key
         attackLatched_ = useLatched_ = attackRawO_ = useRawO_ = false;
         useHeld_ = false;
+        interactionWasActive_ = false;
         if (usingSpyglass_) stopUsingSpyglass();
         return;
     }
     // Spectators do nothing; adventure players cannot break or place blocks (on a server they can still hit).
     if (info_.gameType == 3 || (info_.gameType == 2 && !remote_)) return;
 
+    if (!interactionWasActive_) {  // a screen has just closed: the button that closed it is not an attack or a use
+        interactionWasActive_ = true;
+        attackHoldOff_ = isDown("key.attack");
+        useHoldOff_ = isDown("key.use");
+    }
     // ToggleKeyMapping: with the option on a press switches the action on or off instead of holding it.
     const bool attackRaw = isDown("key.attack"), useRaw = isDown("key.use");
-    if (attackRaw && !attackRawO_) attackLatched_ = !attackLatched_;
-    if (useRaw && !useRawO_) useLatched_ = !useLatched_;
-    attackRawO_ = attackRaw;
-    useRawO_ = useRaw;
-    bool attack = services_.options.toggleAttack ? attackLatched_ : attackRaw;
-    const bool use = services_.options.toggleUse ? useLatched_ : useRaw;
+    if (attackHoldOff_ && !attackRaw) attackHoldOff_ = false;
+    if (useHoldOff_ && !useRaw) useHoldOff_ = false;
+    const bool attackDown = attackRaw && !attackHoldOff_;
+    const bool useDown = useRaw && !useHoldOff_;
+    if (attackDown && !attackRawO_) attackLatched_ = !attackLatched_;
+    if (useDown && !useRawO_) useLatched_ = !useLatched_;
+    attackRawO_ = attackDown;
+    useRawO_ = useDown;
+    bool attack = services_.options.toggleAttack ? attackLatched_ : attackDown;
+    const bool use = services_.options.toggleUse ? useLatched_ : useDown;
     useHeld_ = use;
     const bool pressed = attack;
     const bool freshPress = pressed && !digHeld_;

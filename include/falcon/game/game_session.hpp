@@ -599,6 +599,10 @@ private:
     int digTicks_ = 0;
     int digDelay_ = 0;
     bool digHeld_ = false;  // the attack button was down last frame
+    // A mouse button that was down when a screen opened (the click on "Resume to Game", say) is not an
+    // attack or a use when the game resumes: it is ignored until it is let go.
+    bool attackHoldOff_ = false, useHoldOff_ = false;
+    bool interactionWasActive_ = true;  // false while a screen was open, so the first frame back can swallow its click
     Item digItem_ = Item::Air;
     double digClock_ = 0.0;
     std::shared_ptr<const BlockBehaviours> behaviours_;  // which blocks fall, burn or explode (null: the game files are missing)
