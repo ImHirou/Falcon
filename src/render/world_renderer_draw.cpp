@@ -556,8 +556,12 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             bit.velocity[2] *= bitFriction;
             const int groundX = static_cast<int>(std::floor(bit.pos[0])), groundZ = static_cast<int>(std::floor(bit.pos[2]));
             const int groundY = static_cast<int>(std::floor(bit.pos[1]));
-            if (level_.block(groundX, groundY, groundZ) != Block::Air || level_.block(groundX, groundY - 1, groundZ) != Block::Air) {
-                bit.pos[1] = std::floor(bit.pos[1]) + 1.02f;
+            const float floor = std::floor(bit.pos[1]);
+            if (level_.block(groundX, groundY, groundZ) != Block::Air) {  // it fell into a solid block: on top of that one
+                bit.pos[1] = floor + 1.02f;
+                bit.velocity = {bit.velocity[0] * bitLanding, 0.0f, bit.velocity[2] * bitLanding};
+            } else if (level_.block(groundX, groundY - 1, groundZ) != Block::Air && bit.pos[1] - floor < 0.05f) {  // resting on the block below
+                bit.pos[1] = floor + 0.02f;
                 bit.velocity = {bit.velocity[0] * bitLanding, 0.0f, bit.velocity[2] * bitLanding};
             }
         }
