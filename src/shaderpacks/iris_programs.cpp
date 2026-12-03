@@ -508,6 +508,38 @@ float falconEntityId() { return falconBlockId; }
 
 )GLSL";
 
+// The standard Iris vertex stream for the geometry that is not the game's chunks: the clouds, the
+// weather and the other gbuffers a pack can draw over the world. Positions are camera-relative, as
+// the game's sprites are, and the colours, normals and light map are the pack's own.
+const char* const kSpriteVertexDeclarations = R"GLSL(
+#define varying out
+layout(location = 0) in vec3 at_pos;
+layout(location = 1) in vec2 at_uv;
+layout(location = 2) in vec4 at_color;
+layout(location = 3) in vec3 at_normal;
+layout(location = 4) in vec2 at_light;
+
+const mat4 irisTextureMatrices[4] = mat4[4](mat4(1.0), mat4(1.0), mat4(1.0), mat4(1.0));
+
+#define gl_Vertex vec4(at_pos, 1.0)
+#define gl_Color at_color
+#define gl_Normal at_normal
+#define gl_MultiTexCoord0 vec4(at_uv, 0.0, 1.0)
+#define gl_MultiTexCoord1 vec4(at_light * 0.9375 + 0.03125, 0.0, 1.0)
+#define mc_Entity vec4(0.0)
+#define mc_midTexCoord vec4(at_uv, 0.0, 1.0)
+#define at_tangent vec4(1.0, 0.0, 0.0, 1.0)
+#define gl_ModelViewMatrix modelViewMatrix
+#define gl_ModelViewMatrixInverse modelViewMatrixInverse
+#define gl_ProjectionMatrix projectionMatrix
+#define gl_ProjectionMatrixInverse projectionMatrixInverse
+#define gl_ModelViewProjectionMatrix (projectionMatrix * modelViewMatrix)
+#define gl_TextureMatrix irisTextureMatrices
+#define gl_NormalMatrix mat3(gbufferModelView)
+#define ftransform() (projectionMatrix * modelViewMatrix * gl_Vertex)
+
+)GLSL";
+
 const char* const kFragmentDeclarations = R"GLSL(
 #define gl_FragData irisFragData
 #define gl_FragColor irisFragData[0]
@@ -523,6 +555,49 @@ std::vector<IrisProgram> readIrisPrograms(const ShaderPacks& packs, const Shader
         return packs.readShaderFile(pack, "shaders/" + path);
     };
 
+    // shaders.properties can switch a program off ("program.world0/composite7.enabled=false").
+    // Only the literal flags are followed: a condition (BSL's "shadow.enabled=SHADOW") is left on,
+    // and the other dimensions' keys do not apply to this overworld.
+    std::map<std::string, bool> enabled;
+    if (const auto properties = readFile("shaders.properties")) {
+        std::size_t start = 0;
+        while (start < properties->size()) {
+            std::size_t end = properties->find('\n', start);
+            if (end == std::string::npos) end = properties->size();
+            std::string line = properties->substr(start, end - start);
+            start = end + 1;
+            if (const std::size_t hash = line.find('#'); hash != std::string::npos) line.erase(hash);
+            const std::size_t first = line.find_first_not_of(" \t\r");
+            if (first == std::string::npos) continue;
+            line.erase(0, first);
+            line.erase(line.find_last_not_of(" \t\r") + 1);
+            if (line.rfind("program.", 0) != 0) continue;
+            const std::size_t equals = line.find('=');
+            if (equals == std::string::npos) continue;
+            std::string key = line.substr(8, equals - 8);  // after "program."
+            std::string value = line.substr(equals + 1);
+            const auto trimRight = [](std::string& text) {
+                while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.pop_back();
+            };
+            const auto trimLeft = [](std::string& text) {
+                std::size_t begin = 0;
+                while (begin < text.size() && std::isspace(static_cast<unsigned char>(text[begin]))) ++begin;
+                text.erase(0, begin);
+            };
+            trimRight(key);
+            trimLeft(value);
+            if (key.size() < 8 || key.compare(key.size() - 8, 8, ".enabled") != 0) continue;
+            key.erase(key.size() - 8);
+            if (const std::size_t slash = key.find('/'); slash != std::string::npos) {
+                if (key.substr(0, slash) != "world0") continue;
+                key.erase(0, slash + 1);
+            }
+            for (char& c : value) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (value == "false" || value == "0") enabled[key] = false;
+            else if (value == "true" || value == "1") enabled[key] = true;
+        }
+    }
+
     std::vector<IrisProgram> programs;
     for (const ProgramSpec& spec : allPrograms()) {
         IrisProgram program;
@@ -530,6 +605,7 @@ std::vector<IrisProgram> readIrisPrograms(const ShaderPacks& packs, const Shader
         program.shadow = spec.shadow;
         program.fullscreen = spec.fullscreen;
         program.compute = spec.compute;
+        if (const auto it = enabled.find(spec.name); it != enabled.end()) program.enabled = it->second;
 
         // The current layout: one file for the program, each stage inside its own #ifdef (of
         // VERTEX_SHADER or VSH, and FRAGMENT_SHADER or FSH).
@@ -604,10 +680,11 @@ std::string stripAttributeDeclaration(std::string source, const std::string& nam
     return source;
 }
 
-std::string irisProgramSource(const IrisProgram& program, bool vertex) {
+std::string irisProgramSource(const IrisProgram& program, bool vertex, bool sprite) {
     std::string body = vertex ? program.vertexSource : program.fragmentSource;
     if (vertex) {
-        for (const char* name : {"mc_Entity", "mc_midTexCoord", "at_tangent", "vaPosition", "vaUV0", "vaColor", "vaUV2", "falconBlockId"}) {
+        for (const char* name : {"mc_Entity", "mc_midTexCoord", "at_tangent", "vaPosition", "vaUV0", "vaColor", "vaUV2", "falconBlockId",
+                                 "at_pos", "at_uv", "at_color", "at_normal", "at_light", "at_midBlock"}) {
             body = stripAttributeDeclaration(body, name);
         }
     }
@@ -623,7 +700,7 @@ std::string irisProgramSource(const IrisProgram& program, bool vertex) {
         source += std::string(declaration.text) + "\n";
     }
     if (vertex) {
-        source += kVertexDeclarations;
+        source += sprite ? kSpriteVertexDeclarations : kVertexDeclarations;
     } else {
         source += kFragmentDeclarations;
     }

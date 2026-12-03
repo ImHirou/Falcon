@@ -67,6 +67,10 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     const Matrix4f viewProj = perspective(camera.fov, aspect, 0.05f, farPlane) * view;
     lastViewProj_ = viewProj;
     lastFarPlane_ = farPlane;
+    const auto checkWorldGl = [](const char* where) {
+        if (std::getenv("FALCON_GL_CHECK") == nullptr) return;
+        if (const gl::GLenum error = gl::GetError(); error != 0) falcon::log::line("[world] OpenGL error 0x%04X after %s\n", error, where);
+    };
 
     // The sky: a gradient from the horizon haze to the blue overhead, drawn behind everything. With the sky off (the Sky page, and the Highest FPS Test) nothing above the
     // horizon is drawn at all: the world is drawn over the clear colour.
@@ -109,6 +113,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
     //
     // The game's cloud pipeline takes the level's own fog, and that is what keeps them from ending at a line: fogging them out to their own 128-chunk distance
     // left them at full brightness long after the projection's far plane had cut the plane off at the edge of the render distance, a straight line across the sky.
+    std::vector<IrisCloudVertex> packCloudVertices;
     if (cloudsOn_ && cloudTexture_.id() != 0) {
         const float worldFogEnd = static_cast<float>(drawRadius(renderDistance)) * 16.0f;
         const float fogStart = underwater_ ? waterFogStart_ : std::min(envFogStart_, worldFogEnd * 0.6f);
@@ -122,7 +127,21 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         const float shift = std::fmod(static_cast<float>(seconds) * 0.6f, period);  // (0.6 blocks a second, the game's drift)
         const auto fog = underwater_ ? std::array<float, 3>{waterFogColor_[0], waterFogColor_[1], waterFogColor_[2]}
                                      : std::array<float, 3>{skyState_.horizon[0], skyState_.horizon[1], skyState_.horizon[2]};
-        sprites_.begin(viewProj, fog, cloudFog, cloudTexture_, nullptr, lightmapTex_);
+        // A pack with gbuffers_clouds draws the same cloud quads itself (this is where its clouds,
+        // shadows and fog come from); a pack without one, and the game with no pack, uses the sprites.
+        const bool packClouds = iris_ != nullptr && iris_->cloudsActive();
+        if (!packClouds) sprites_.begin(viewProj, fog, cloudFog, cloudTexture_, nullptr, lightmapTex_);
+        const auto pushCloud = [&](const std::array<float, 3>& p0, const std::array<float, 3>& p1, const std::array<float, 3>& p2,
+                                   const std::array<float, 3>& p3, float u0, float v0, float u1, float v1,
+                                   const std::array<float, 3>& tint, const std::array<float, 3>& normal) {
+            const IrisCloudVertex quad[4] = {
+                {{p0[0], p0[1], p0[2]}, {u0, v0}, {normal[0], normal[1], normal[2]}, {tint[0], tint[1], tint[2], 0.85f}, {1.0f, 1.0f}},
+                {{p1[0], p1[1], p1[2]}, {u1, v0}, {normal[0], normal[1], normal[2]}, {tint[0], tint[1], tint[2], 0.85f}, {1.0f, 1.0f}},
+                {{p2[0], p2[1], p2[2]}, {u1, v1}, {normal[0], normal[1], normal[2]}, {tint[0], tint[1], tint[2], 0.85f}, {1.0f, 1.0f}},
+                {{p3[0], p3[1], p3[2]}, {u0, v1}, {normal[0], normal[1], normal[2]}, {tint[0], tint[1], tint[2], 0.85f}, {1.0f, 1.0f}},
+            };
+            for (const int corner : {0, 1, 2, 0, 2, 3}) packCloudVertices.push_back(quad[corner]);
+        };
         const float cx = static_cast<float>(camera.x), cz = static_cast<float>(camera.z);
         const float x0 = camera.x - reach, x1 = camera.x + reach, z0 = camera.z - reach, z1 = camera.z + reach;
         for (float x = std::floor((x0 - shift) / period) * period + shift; x < x1; x += period) {
@@ -132,11 +151,16 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
                 const float ua = (wax - x) / period, ub = (wbx - x) / period;
                 const float va = (waz - z) / period, vb = (wbz - z) / period;
                 const float xa = wax - cx, xb = wbx - cx, za = waz - cz, zb = wbz - cz;
-                sprites_.quad({xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}, ua, va, ub, vb, {1.0f, 1.0f, 1.0f}, 0.85f);
-                if (cloudsThick_) sprites_.quad({xa, y - 4.0f, za}, {xb, y - 4.0f, za}, {xb, y - 4.0f, zb}, {xa, y - 4.0f, zb}, ua, va, ub, vb, {0.82f, 0.82f, 0.86f}, 0.85f);
+                if (packClouds) {
+                    pushCloud({xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}, ua, va, ub, vb, {1.0f, 1.0f, 1.0f}, {0.0f, 1.0f, 0.0f});
+                    if (cloudsThick_) pushCloud({xa, y - 4.0f, za}, {xb, y - 4.0f, za}, {xb, y - 4.0f, zb}, {xa, y - 4.0f, zb}, ua, va, ub, vb, {0.82f, 0.82f, 0.86f}, {0.0f, -1.0f, 0.0f});
+                } else {
+                    sprites_.quad({xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}, ua, va, ub, vb, {1.0f, 1.0f, 1.0f}, 0.85f);
+                    if (cloudsThick_) sprites_.quad({xa, y - 4.0f, za}, {xb, y - 4.0f, za}, {xb, y - 4.0f, zb}, {xa, y - 4.0f, zb}, ua, va, ub, vb, {0.82f, 0.82f, 0.86f}, 0.85f);
+                }
             }
         }
-        sprites_.end();
+        if (!packClouds) sprites_.end();
     }
 
     // The levels of detail beyond the loaded chunks, in a pass of their own; then the depth is cleared, so the chunks are drawn over them whatever the LODs predicted.
@@ -294,15 +318,17 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
                                        static_cast<gl::GLint>(v.section->arenaBase));
         };
 
-        // The shadow map: every visible section, both faces of a wall casting into it.
+        // The shadow map: every visible section, both faces of a wall casting into it. A pack may
+        // switch its shadow program off (shaders.properties), and then none of this runs.
         iris_->beginShadow();
-        iris_->useShadow(false);
-        for (const VisibleSection& v : visible_) {
-            if (v.section->opaqueVertices + v.section->cutoutVertices > 0) drawSection(v, false);
-        }
-        iris_->copyShadowOpaqueDepth();
-        if (iris_->useShadow(true)) {
-            for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
+        if (iris_->useShadow(false)) {
+            for (const VisibleSection& v : visible_) {
+                if (v.section->opaqueVertices + v.section->cutoutVertices > 0) drawSection(v, false);
+            }
+            iris_->copyShadowOpaqueDepth();
+            if (iris_->useShadow(true)) {
+                for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
+            }
         }
         iris_->endShadow();
 
@@ -317,6 +343,9 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         gl::Enable(gl::CULL_FACE);
         gl::CullFace(gl::BACK);
         for (const VisibleSection& v : visible_) drawSection(v, false);
+        // The pack's clouds go over the opaque world (they read its depth and shadows) and before
+        // deferred, so the pack's own post chain treats them like the rest of the gbuffers.
+        if (!packCloudVertices.empty()) iris_->drawClouds(cloudTexture_.id(), packCloudVertices.data(), packCloudVertices.size());
         iris_->runDeferred();
         gl::BindVertexArray(arenaVao_);
         gl::Enable(gl::BLEND);
@@ -327,6 +356,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
             for (const VisibleSection* v : translucentOrder_) drawSection(*v, true);
         }
         iris_->endGeometry();
+        checkWorldGl("iris endGeometry");
         gl::BindVertexArray(0);
         gl::DepthMask(gl::TRUE_);
         gl::Disable(gl::BLEND);
@@ -450,7 +480,10 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         }
     }
     // The few sections that are mid-fade: blended, each with its own fade, in one pass of their own over everything else.
-    if (fadingSomewhere && useMultiDraw_) {
+    // A pack's geometry program has already drawn every visible section, fading ones included (it has
+    // no fade input): the game's pass would draw them a second time through the world program, which
+    // endGeometry() has unbound.
+    if (fadingSomewhere && useMultiDraw_ && !(iris_ != nullptr && iris_->geometryActive())) {
         gl::BindVertexArray(arenaVao_);
         gl::Uniform1f(uInstanced_, 0.0f);
         gl::Enable(gl::BLEND);
@@ -500,6 +533,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
                 sprites_.quad({sx - w, sy, sz - w}, {sx - w, sy, sz + w}, {sx + w, sy, sz + w}, {sx + w, sy, sz - w}, 0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f}, 0.65f, -2.0f);
             }
             sprites_.end();
+            checkWorldGl("mob shadows");
         }
         shadows_.clear();  // (the session adds them again next frame; nothing is kept when none was drawn)
         if (!bits_.empty() || rainOn) {
@@ -543,6 +577,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
                 }
             }
             sprites_.end();
+            checkWorldGl("bits/rain");
         }
         // (the bits fall whatever was drawn: Particle.tick's gravity of 0.04 a tick and friction of 0.98, and where they land)
         const float bitTicks = static_cast<float>(dt * 20.0);

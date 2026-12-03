@@ -13,6 +13,13 @@
 namespace falcon {
 namespace {
 
+// FALCON_GL_CHECK=1: report the first OpenGL error the pack's pipeline causes, with the stage it was seen at.
+void checkGl(const char* where) {
+    if (std::getenv("FALCON_GL_CHECK") == nullptr) return;
+    const gl::GLenum error = gl::GetError();
+    if (error != 0) std::fprintf(stderr, "[iris] OpenGL error 0x%04X entering %s\n", static_cast<unsigned>(error), where);
+}
+
 // (GL 3.3 levels gl.hpp does not name, because the game's own renderer never uses them.)
 constexpr gl::GLenum kRGB = 0x1907;
 constexpr gl::GLenum kRGB8 = 0x8051;
@@ -166,7 +173,7 @@ const char* const kFullscreenVertex = R"GLSL(#version 330 core
 IrisPipeline::~IrisPipeline() { release(); }
 
 void IrisPipeline::release() {
-    for (Pass* geometry : {&terrain_, &water_, &shadow_, &shadowWater_}) {
+    for (Pass* geometry : {&terrain_, &water_, &clouds_, &shadow_, &shadowWater_}) {
         if (geometry->fbo != 0) gl::DeleteFramebuffers(1, &geometry->fbo);
         if (geometry->program != 0) gl::DeleteProgram(geometry->program);
         *geometry = {};
@@ -204,6 +211,8 @@ void IrisPipeline::release() {
     if (emptyVao_ != 0) gl::DeleteVertexArrays(1, &emptyVao_);
     if (skyVao_ != 0) gl::DeleteVertexArrays(1, &skyVao_);
     if (skyVbo_ != 0) gl::DeleteBuffers(1, &skyVbo_);
+    if (cloudVao_ != 0) gl::DeleteVertexArrays(1, &cloudVao_);
+    if (cloudVbo_ != 0) gl::DeleteBuffers(1, &cloudVbo_);
     if (skybasic_.fbo != 0) gl::DeleteFramebuffers(1, &skybasic_.fbo);
     if (skybasic_.program != 0) gl::DeleteProgram(skybasic_.program);
     skybasic_ = {};
@@ -214,6 +223,7 @@ void IrisPipeline::release() {
     computed_.clear();
     computedNow_.clear();
     sceneFbo_ = sceneDepth_ = opaqueDepthFbo_ = opaqueDepth_ = targetsFbo_ = compositeFbo_ = vertexShader_ = emptyVao_ = skyVao_ = skyVbo_ = 0;
+    cloudVao_ = cloudVbo_ = 0;
     width_ = height_ = 0;
     error_.clear();
 }
@@ -238,13 +248,13 @@ gl::GLint IrisPipeline::uniform(const Pass& pass, const std::string& name) const
     return it == pass.uniforms.end() ? -1 : it->second;
 }
 
-bool IrisPipeline::buildPass(const IrisProgram& program, Pass& pass, std::string& error, bool fullscreen) {
+bool IrisPipeline::buildPass(const IrisProgram& program, Pass& pass, std::string& error, bool fullscreen, bool sprite) {
     pass.name = program.name;
     pass.targets = program.drawBuffers.empty() ? std::vector<int>{0} : program.drawBuffers;
     pass.geometry = !fullscreen;
 
     const std::string fragment = irisProgramSource(program, false);
-    const std::string vertex = fullscreen ? irisFullscreenVertexSource(fragment) : irisProgramSource(program, true);
+    const std::string vertex = fullscreen ? irisFullscreenVertexSource(fragment) : irisProgramSource(program, true, sprite);
     if (vertex.find("void main") == std::string::npos) {
         error = program.name + ": the pack has no vertex shader for it";
         return false;
@@ -342,21 +352,26 @@ bool IrisPipeline::load(const std::vector<IrisProgram>& programs, const std::str
     std::string firstError;
     int skipped = 0;
     for (const IrisProgram& program : programs) {
+        if (!program.enabled) continue;
         if (program.compute) continue;
         if (program.fragmentSource.empty()) continue;
         const std::string& name = program.name;
         // The programs the world's own geometry is drawn through (the game's chunks), and the
         // screen-space chain over them.
-        if (name == "gbuffers_terrain" || name == "gbuffers_water" || name == "gbuffers_skybasic" || name == "shadow" || name == "shadow_water") {
+        if (name == "gbuffers_terrain" || name == "gbuffers_water" || name == "gbuffers_clouds" ||
+            name == "gbuffers_skybasic" || name == "shadow" || name == "shadow_water") {
             Pass pass;
             std::string why;
-            if (!buildPass(program, pass, why, false)) {
+            // The clouds use the standard Iris sprite stream: their position, colour, normal and
+            // light map, not the packed chunk stream the terrain is drawn from.
+            if (!buildPass(program, pass, why, false, name == "gbuffers_clouds")) {
                 log::warn("shaders", "'%s' pass %s did not compile: %s", packName_.c_str(), name.c_str(), why.c_str());
                 if (name == "gbuffers_terrain") error = why;
                 continue;
             }
             if (name == "gbuffers_terrain") terrain_ = std::move(pass);
             else if (name == "gbuffers_water") water_ = std::move(pass);
+            else if (name == "gbuffers_clouds") clouds_ = std::move(pass);
             else if (name == "gbuffers_skybasic") skybasic_ = std::move(pass);
             else if (name == "shadow") shadow_ = std::move(pass);
             else shadowWater_ = std::move(pass);
@@ -388,9 +403,11 @@ bool IrisPipeline::load(const std::vector<IrisProgram>& programs, const std::str
     // interpolation qualifiers must match the fragment shader's own declarations.
     if (emptyVao_ == 0) gl::GenVertexArrays(1, &emptyVao_);
 
-    if (!firstError.empty()) error = firstError;
-    log::line("shaders: '%s' loaded (%zu screen passes%s)\n", packName_.c_str(), passes_.size(),
-              skipped > 0 ? (", " + std::to_string(skipped) + " failed").c_str() : "");
+    // A screen pass that did not compile is the pack's own missing piece (Complementary keeps
+    // reserved, invalid placeholders); the pack still runs without it, so it is only a warning.
+    log::line("shaders: '%s' loaded (%zu screen passes%s%s)\n", packName_.c_str(), passes_.size(),
+              skipped > 0 ? (", " + std::to_string(skipped) + " failed").c_str() : "",
+              clouds_.program != 0 ? ", clouds" : "");
     return true;
 }
 
@@ -753,6 +770,7 @@ void IrisPipeline::drawFullscreen() {
 }
 
 void IrisPipeline::beginScene(int width, int height) {
+    checkGl("beginScene");
     if (passes_.empty()) return;
     ensureTargets(width, height);
 
@@ -802,6 +820,7 @@ void IrisPipeline::runFullscreenPass(Pass& pass, const IrisFrame& frame, bool to
 }
 
 void IrisPipeline::runDeferred() {
+    checkGl("runDeferred");
     if (!geometryActive() || width_ <= 0 || height_ <= 0) return;
     if (std::getenv("FALCON_IRIS_NOCHAIN") != nullptr) return;
     // Snapshot opaque-only depth into depthtex1 before translucent water writes to depthtex0.
@@ -834,6 +853,7 @@ void IrisPipeline::runDeferred() {
 }
 
 void IrisPipeline::finishScene(int width, int height, const IrisFrame& frame) {
+    checkGl("finishScene");
     if (passes_.empty()) return;
     if (std::getenv("FALCON_IRIS_NOCHAIN") != nullptr) {
         // Show colortex0 directly without deferred/composite passes.
@@ -1061,6 +1081,7 @@ void IrisPipeline::ensureShadowFbo() {
 }
 
 bool IrisPipeline::drawSky(int width, int height) {
+    checkGl("drawSky");
     if (skybasic_.program == 0) return false;
     ensureTargets(width, height);
     if (skyVao_ == 0) {
@@ -1100,7 +1121,49 @@ bool IrisPipeline::drawSky(int width, int height) {
     return true;
 }
 
+void IrisPipeline::ensureCloudVao() {
+    if (cloudVao_ != 0) return;
+    gl::GenVertexArrays(1, &cloudVao_);
+    gl::GenBuffers(1, &cloudVbo_);
+    gl::BindVertexArray(cloudVao_);
+    gl::BindBuffer(gl::ARRAY_BUFFER, cloudVbo_);
+    const auto attribute = [](gl::GLuint index, gl::GLint components, std::size_t offset) {
+        gl::EnableVertexAttribArray(index);
+        gl::VertexAttribPointer(index, components, gl::FLOAT, 0, static_cast<gl::GLsizei>(sizeof(IrisCloudVertex)),
+                                reinterpret_cast<const void*>(offset));
+    };
+    attribute(0, 3, offsetof(IrisCloudVertex, position));
+    attribute(1, 2, offsetof(IrisCloudVertex, uv));
+    attribute(2, 4, offsetof(IrisCloudVertex, color));
+    attribute(3, 3, offsetof(IrisCloudVertex, normal));
+    attribute(4, 2, offsetof(IrisCloudVertex, light));
+    gl::BindVertexArray(0);
+}
+
+void IrisPipeline::drawClouds(gl::GLuint texture, const IrisCloudVertex* vertices, std::size_t count) {
+    checkGl("drawClouds");
+    if (clouds_.program == 0 || count == 0) return;
+    ensureCloudVao();
+    clouds_.texture0 = texture;
+    if (!use(clouds_, false)) return;
+    gl::BindVertexArray(cloudVao_);
+    gl::BindBuffer(gl::ARRAY_BUFFER, cloudVbo_);
+    gl::BufferData(gl::ARRAY_BUFFER, static_cast<gl::GLsizeiptr>(count * sizeof(IrisCloudVertex)), vertices, gl::STREAM_DRAW);
+    gl::Enable(gl::DEPTH_TEST);
+    gl::DepthFunc(gl::LEQUAL);
+    gl::DepthMask(gl::FALSE_);  // (as the game's clouds: they blend over what is behind them)
+    gl::Enable(gl::BLEND);
+    gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    gl::Disable(gl::CULL_FACE);
+    gl::DrawArrays(gl::TRIANGLES, 0, static_cast<gl::GLsizei>(count));
+    gl::BindVertexArray(0);
+    gl::DepthMask(gl::TRUE_);
+    gl::Disable(gl::BLEND);
+    checkGl("clouds");
+}
+
 void IrisPipeline::beginGeometry(int width, int height, BlockModels& models, gl::GLuint lightmap) {
+    checkGl("beginGeometry");
     if (terrain_.program == 0) return;
     ensureTargets(width, height);
     ensureAtlas(models);
@@ -1145,6 +1208,7 @@ void IrisPipeline::beginGeometry(int width, int height, BlockModels& models, gl:
 }
 
 void IrisPipeline::beginShadow() {
+    checkGl("beginShadow");
     if (shadow_.program == 0) return;
     ensureShadowFbo();
     if (shadowFbo_ == 0) return;
@@ -1182,9 +1246,10 @@ bool IrisPipeline::use(Pass& pass, bool shadow) {
     current_ = &pass;
     gl::UseProgram(pass.program);
     setUniforms(pass, frame_, shadow);
-    // The two pictures every geometry stage samples: the block atlas and the game's light map.
+    // The two pictures every geometry stage samples: the pack's `texture` (the block atlas, or the
+    // clouds' own picture) and the game's light map.
     gl::ActiveTexture(kTEXTURE0);
-    gl::BindTexture(gl::TEXTURE_2D, atlas_);
+    gl::BindTexture(gl::TEXTURE_2D, pass.texture0 != 0 ? pass.texture0 : atlas_);
     for (const char* name : {"tex", "textureAtlas", "gtexture", "texture"}) {
         const gl::GLint location = gl::GetUniformLocation(pass.program, name);
         if (location >= 0) gl::Uniform1i(location, 0);
@@ -1272,6 +1337,7 @@ void IrisPipeline::endShadow() {
 }
 
 void IrisPipeline::endGeometry() {
+    checkGl("endGeometry");
     for (gl::GLuint slot = 0; slot < 8; ++slot) gl::Enablei(gl::BLEND, slot);
     current_ = nullptr;
     gl::UseProgram(0);

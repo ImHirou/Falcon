@@ -20,6 +20,7 @@ struct IrisProgram {
     bool shadow = false;     // drawn into the shadow map (the shadow* programs)
     bool fullscreen = false;
     bool compute = false;    // a compute program (shadowcomp): needs OpenGL 4.3
+    bool enabled = true;     // shaders.properties' program.<name>.enabled=false for this world
     // The colortex each fragment output writes, from the program's /* DRAWBUFFERS:012 */ comment.
     std::vector<int> drawBuffers;
     std::vector<std::string> errors;  // what the preprocessor reported, as "file:line: ..."
@@ -43,7 +44,9 @@ struct IrisTexture {
 // The source to hand to the compiler for one stage of a program: Iris's declarations of the
 // attributes, uniforms and samplers a pack uses without declaring them, the shims for the
 // fixed-function names old packs write (gl_Vertex, ftransform, texture2D, ...), then the pack.
-[[nodiscard]] std::string irisProgramSource(const IrisProgram& program, bool vertex);
+// `sprite` selects the standard Iris vertex stream (at_pos/at_uv/at_color/at_normal/at_light)
+// instead of the game's packed chunk stream: the clouds, weather and every non-chunk gbuffer.
+[[nodiscard]] std::string irisProgramSource(const IrisProgram& program, bool vertex, bool sprite = false);
 
 // The vertex shader Iris gives a full-screen program: the quad covering the screen, with the
 // texture coordinates and flat values (`upVec`, `sunVec`, ...) the pack's fragment shader reads.

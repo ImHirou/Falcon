@@ -35,11 +35,20 @@ struct IrisFrame {
     bool eyeInWater = false;
 };
 
-// Runs the screen-space chain of an Iris/OptiFine pack over the picture the game drew: the
-// colortex/depth/shadow/noise buffers a pack declares, then its deferred*, composite* and final
-// programs in order, each writing the buffers it names with /* DRAWBUFFERS:... */ and reading the
-// ones it samples. The geometry passes (gbuffers_* and the shadow maps) are not drawn by this
-// renderer yet, so a pack sees its own screen-space stages only.
+// One quad vertex of a pack's non-chunk geometry (the clouds; later the weather and the hand):
+// camera-relative, with the pack's standard attribute stream.
+struct IrisCloudVertex {
+    float position[3];
+    float uv[2];
+    float normal[3];
+    float color[4];
+    float light[2];
+};
+
+// Runs an Iris/OptiFine pack: the colortex/depth/shadow/noise buffers it declares, the chunks
+// through its gbuffers_terrain/water programs, the other gbuffers over the world, then its
+// deferred*, composite* and final programs in order, each writing the buffers it names with
+// /* DRAWBUFFERS:... */ and reading the ones it samples.
 class BlockModels;
 
 class IrisPipeline {
@@ -73,6 +82,12 @@ public:
     // ---- the world's geometry, drawn through the pack's own programs ----
     // Whether the pack draws the chunks itself (it has a gbuffers_terrain program).
     [[nodiscard]] bool geometryActive() const { return terrain_.program != 0; }
+    // Whether the pack draws the clouds itself (it has a gbuffers_clouds program). Then the game
+    // hands it the cloud quads instead of drawing its own flat cloud sprites.
+    [[nodiscard]] bool cloudsActive() const { return clouds_.program != 0; }
+    // Draws `count` cloud vertices (IrisCloudVertex) through the pack's gbuffers_clouds program,
+    // sampling `texture` as the pack's `texture` (the game's cloud picture).
+    void drawClouds(gl::GLuint texture, const IrisCloudVertex* vertices, std::size_t count);
     // Binds what the pack's gbuffers programs draw into (its colortex and scene depth), clears it,
     // and makes the pack's block atlas from `models`. `lightmap` is the game's light map picture.
     bool drawSky(int width, int height);
@@ -99,6 +114,7 @@ private:
         std::vector<int> targets;  // the colortex each fragment output goes to (DRAWBUFFERS)
         gl::GLuint fbo = 0;
         bool geometry = false;     // drawn over the world's own vertices, with the scene depth attached
+        gl::GLuint texture0 = 0;   // the picture bound as `texture` (0: the block atlas)
         std::map<std::string, gl::GLint> uniforms;
     };
 
@@ -121,12 +137,13 @@ private:
     void ensureTargets(int width, int height);
     void ensureFbo(Pass& pass);
     void runFullscreenPass(Pass& pass, const IrisFrame& frame, bool toScreen);
-    bool buildPass(const IrisProgram& program, Pass& pass, std::string& error, bool fullscreen);
+    bool buildPass(const IrisProgram& program, Pass& pass, std::string& error, bool fullscreen, bool sprite = false);
     void bindTextures(const Pass& pass);
     void setUniforms(Pass& pass, const IrisFrame& frame, bool shadow = false);
     void setChunkOffsetOf(const Pass& pass);
     void ensureAtlas(BlockModels& models);
     void ensureShadowFbo();
+    void ensureCloudVao();
     [[nodiscard]] bool use(Pass& pass, bool shadow);
     void drawFullscreen();
     [[nodiscard]] gl::GLint uniform(const Pass& pass, const std::string& name) const;
@@ -154,12 +171,15 @@ private:
     gl::GLuint emptyVao_ = 0;
     gl::GLuint skyVao_ = 0;
     gl::GLuint skyVbo_ = 0;
+    gl::GLuint cloudVao_ = 0;
+    gl::GLuint cloudVbo_ = 0;
     gl::GLuint vertexShader_ = 0;
     int width_ = 0;
     int height_ = 0;
     Pass skybasic_;      // gbuffers_skybasic: sky, sun, moon and stars
     Pass terrain_;       // gbuffers_terrain: the solid and cutout blocks
     Pass water_;         // gbuffers_water: the translucent blocks
+    Pass clouds_;        // gbuffers_clouds: the clouds the game's own cloud quads are drawn through
     Pass shadow_;        // shadow: the shadow map
     Pass shadowWater_;   // shadow_water, when the pack has one
     IrisFrame frame_;
