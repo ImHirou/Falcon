@@ -96,6 +96,7 @@ private:
         DisplayTransform thirdRight;  // in the right hand of the player seen from outside
         DisplayTransform thirdLeft;   // and in the left
         bool empty = true;
+        bool heldTexture = false;     // true: sample from the held-item array (native-resolution flat item picture)
     };
     const HeldModel& modelFor(const ItemStack& stack);
     HeldModel buildHeldModel(const ItemStack& stack);

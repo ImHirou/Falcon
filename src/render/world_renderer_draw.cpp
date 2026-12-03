@@ -1089,7 +1089,7 @@ void WorldRenderer::endFrame() {
     measureGpu(false);
 }
 
-void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices) {
+void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture) {
     const std::size_t quads = std::min(vertices.size() / 4, kMaxQuadsPerSection);
     if (quads == 0) return;
     if (heldVao_ == 0) {
@@ -1112,7 +1112,11 @@ void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>&
     gl::Uniform2f(uEnvFog_, 1.0e9f, 2.0e9f);
     gl::Uniform1f(uGamma_, brightness_);
     gl::Uniform1f(uAlphaCut_, 0.1f);
-    models_.bindTextures(0);
+    if (heldTexture && models_.heldArray().id() != 0) {
+        models_.bindHeldTextures(0);
+    } else {
+        models_.bindTextures(0);
+    }
     gl::Uniform1i(uTex_, 0);
     gl::Uniform1i(uHeldLight_, 1);      // (the sampler must not share unit 0 with the block textures, used or not)
     gl::Uniform1f(uHeldOn_, 0.0f);      // the held item is lit by its own vertices, not by the volume (its positions are model space)

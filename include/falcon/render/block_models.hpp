@@ -74,7 +74,9 @@ public:
     // Main thread, with a GL context: puts the right frame into every animated picture (fire, water, lava ...) for this moment, `ticks` being game ticks (20 a second).
     void animate(double ticks);
     void bindTextures(unsigned unit) const;
-    [[nodiscard]] std::size_t gpuBytes() const { return array_.gpuBytes(); }
+    void bindHeldTextures(unsigned unit) const { heldArray_.bind(unit); }
+    [[nodiscard]] const TextureArray2D& heldArray() const { return heldArray_; }
+    [[nodiscard]] std::size_t gpuBytes() const { return array_.gpuBytes() + heldArray_.gpuBytes(); }
     // The pictures themselves (the block texture array): what draws a particle's bits of a block, and anything else that samples a block picture outside the chunks.
     [[nodiscard]] const TextureArray2D& pictures() const { return array_; }
 
@@ -98,6 +100,13 @@ public:
     // held items; nullopt if there is no such model.
     [[nodiscard]] std::optional<ItemModelInfo> itemModelInfo(const std::string& name) const;
     [[nodiscard]] const ResourceManager& resources() const { return resources_; }
+
+    // A flat item picture whose texture is bigger than the block tile (a spear's in-hand picture, 32 x 32): drawn from
+    // the held-item array at native resolution instead of being downsized to the block tile. Main thread, GL context.
+    struct HeldLayer { int layer = 0; bool heldTexture = false; };
+    [[nodiscard]] HeldLayer heldNativeLayer(const std::string& texture);
+    [[nodiscard]] const Image& heldNativeImage(std::uint16_t layer) const;
+    [[nodiscard]] int heldTileSize() const { return heldTileSize_; }
 
     [[nodiscard]] const BlockRegistry& registry() const { return registry_; }
     [[nodiscard]] std::size_t bakedStates() const { return baked_.load(); }
@@ -163,6 +172,14 @@ private:
     mutable std::atomic<bool> pendingFlag_{false};
     TextureArray2D array_;
     int arrayCapacity_ = 0;
+
+    // Held-item pictures (flat item models whose texture is bigger than the block tile): one layer per picture, padded
+    // to heldTileSize_ and sampled with scaled UVs, so a spear's 32 x 32 in-hand picture keeps its native resolution.
+    TextureArray2D heldArray_;
+    int heldTileSize_ = 0;
+    int heldCapacity_ = 0;
+    mutable std::vector<Image> heldNativeLayers_;
+    mutable std::unordered_map<std::string, std::uint16_t> heldNativeLayerOf_;
 
     Image grassMap_, foliageMap_, dryFoliageMap_;
     struct BiomeColor {

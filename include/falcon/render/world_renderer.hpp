@@ -203,7 +203,7 @@ public:
     // used. Set once, before the first update().
     void setEdits(std::shared_ptr<WorldEdits> edits) { edits_ = std::move(edits); }
     // A small model drawn on top of the world with the world's shader (the held item): `mvp` takes its 0..1 space to the screen.
-    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices);
+    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture);
     // The view and projection of the last frame drawn (the world is drawn relative to the camera): for drawing other things in it.
     [[nodiscard]] const Matrix4f& viewProjection() const { return lastViewProj_; }
     // The far plane the last frame was drawn with (a shader pack's depth reconstruction needs it).

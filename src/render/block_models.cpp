@@ -205,6 +205,22 @@ void lockedUv(int face, const Vec3& p, double& u, double& v) {
 
 bool nearly(double a, double b) { return std::abs(a - b) < 1e-4; }
 
+// A picture padded to `size` x `size`, the original at the top left, the rest transparent: for a flat item picture whose
+// texture is bigger than the block tile, placed in the held-item array.
+Image padTo(const Image& src, int size) {
+    Image out;
+    out.width = size;
+    out.height = size;
+    out.rgba.assign(static_cast<std::size_t>(size) * static_cast<std::size_t>(size) * 4, 0);
+    const int hw = std::min(src.width, size), hh = std::min(src.height, size);
+    for (int y = 0; y < hh; ++y) {
+        const unsigned char* srcRow = &src.rgba[static_cast<std::size_t>(y) * static_cast<std::size_t>(src.width) * 4];
+        unsigned char* dstRow = &out.rgba[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) * 4];
+        for (int x = 0; x < hw; ++x) std::copy_n(srcRow + static_cast<std::size_t>(x) * 4, 4, dstRow + static_cast<std::size_t>(x) * 4);
+    }
+    return out;
+}
+
 }  // namespace
 
 struct BlockModels::RawModel {
@@ -364,6 +380,44 @@ RenderType BlockModels::layerType(std::uint16_t layer) const {
 Image BlockModels::layerImage(std::uint16_t layer) const {
     std::lock_guard<std::mutex> lock(textureMutex_);
     return layer < layers_.size() ? layers_[layer] : missingTile(tile_);
+}
+
+// A held-item picture: decoded at native resolution (a spear's in-hand picture is 32 x 32). Textures no bigger than the
+// block tile stay on the block array; bigger ones go to the held-item array at native size, padded to heldTileSize_ and
+// sampled with scaled UVs so the sprite keeps its shape.
+BlockModels::HeldLayer BlockModels::heldNativeLayer(const std::string& texture) {
+    Image image;
+    if (const auto bytes = resources_.readBytes(locationOf(texture, "textures/", ".png"))) {
+        if (auto decoded = decodePng(*bytes); decoded && !decoded->empty()) image = firstFrame(*decoded);
+    }
+    const int s = image.empty() ? 0 : image.width;
+    if (s <= 0 || s <= tile_) return {static_cast<int>(layerFor(texture)), false};
+    std::lock_guard<std::mutex> lock(textureMutex_);
+    if (const auto it = heldNativeLayerOf_.find(texture); it != heldNativeLayerOf_.end()) {
+        return {static_cast<int>(it->second), true};
+    }
+    if (heldArray_.id() == 0 || heldTileSize_ < s || static_cast<std::size_t>(heldCapacity_) <= heldNativeLayers_.size()) {
+        const int size = std::max(s, heldTileSize_);
+        int capacity = heldCapacity_ == 0 ? 16 : heldCapacity_;
+        while (capacity <= static_cast<int>(heldNativeLayers_.size())) capacity *= 2;
+        TextureArray2D nu(size, capacity);
+        for (std::size_t i = 0; i < heldNativeLayers_.size(); ++i) {
+            nu.setLayer(static_cast<int>(i), padTo(heldNativeLayers_[i], size));
+        }
+        heldArray_ = std::move(nu);
+        heldTileSize_ = size;
+        heldCapacity_ = capacity;
+    }
+    const std::uint16_t layer = static_cast<std::uint16_t>(heldNativeLayers_.size());
+    heldNativeLayers_.push_back(image);
+    heldArray_.setLayer(layer, padTo(image, heldTileSize_));
+    heldArray_.finish();  // (a held item is magnified, but keep the mip chain complete)
+    heldNativeLayerOf_[texture] = layer;
+    return {static_cast<int>(layer), true};
+}
+
+const Image& BlockModels::heldNativeImage(std::uint16_t layer) const {
+    return heldNativeLayers_[layer];
 }
 
 std::size_t BlockModels::layerCount() const {
