@@ -539,10 +539,10 @@ void GameSession::interact(double dt, bool active) {
             const std::string& egg = inventory_.selectedItem().type().spawnEntityOrDerived();
             if (!egg.empty()) {
                 const std::array<double, 3> where = {target_->x + 0.5, static_cast<double>(target_->y) + 1.0, target_->z + 0.5};
-                if (Mob* mob = mobSim_->spawn(egg, where[0], where[1], where[2], false)) {
-                    mob->yaw = mob->yawo = static_cast<float>(randomFloat() * 360.0f - 180.0f);
-                    playWorldSound("entity." + egg + ".ambient", SoundSource::Neutral, 1.0f, 1.0f, &where);
-                }
+                Mob* mob = mobSim_->spawn(egg, where[0], where[1], where[2], false);
+                if (mob == nullptr) return;  // (no species for it: the egg is not used up)
+                mob->yaw = mob->yawo = static_cast<float>(randomFloat() * 360.0f - 180.0f);
+                playWorldSound("entity." + egg + ".ambient", SoundSource::Neutral, 1.0f, 1.0f, &where);
                 swingArm();
                 if (!creative()) {
                     inventory_.selectedItem().shrink(1);
