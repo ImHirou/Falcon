@@ -318,8 +318,14 @@ void GameSession::interact(double dt, bool active) {
     useHeld_ = use;
     const bool pressed = attack;
     const bool freshPress = pressed && !digHeld_;
+    // Spears reach four blocks (the game's item attribute): the entity pick, not the block ray,
+    // uses this.
+    const ItemStack& aimed = inventory_.selectedItem();
+    const std::string& aimedName = aimed.type().name;
+    const bool spear = !aimed.isEmpty() && aimedName.size() > 6 && aimedName.compare(aimedName.size() - 6, 6, "_spear") == 0;
+    const double entityReach = spear ? 4.0 : 3.0;
     if (remote_ && attack) {  // a player or mob under the crosshair, nearer than what is behind it, is hit (not dug at): the server is told, the arm swings, the attack timer starts over
-        const int entity = entityUnderCrosshair(eye, look, std::min(3.0, target_ ? target_->distance : 3.0));
+        const int entity = entityUnderCrosshair(eye, look, std::min(entityReach, target_ ? target_->distance : entityReach));
         if (entity >= 0) {
             stopDigging();
             if (freshPress) {
@@ -334,7 +340,7 @@ void GameSession::interact(double dt, bool active) {
         }
     }
     if (!remote_ && attack && mobSim_ && info_.gameType != 3) {  // a mob under the crosshair, nearer than what is behind it, is hit (not dug at)
-        const int mob = mobSim_->pick(eye, look, std::min(3.0, target_ ? target_->distance : 3.0));
+        const int mob = mobSim_->pick(eye, look, std::min(entityReach, target_ ? target_->distance : entityReach));
         if (mob >= 0) {
             stopDigging();
             if (freshPress) {
@@ -351,7 +357,7 @@ void GameSession::interact(double dt, bool active) {
     digHeld_ = pressed;
     if (remote_ && use && placeCooldown_ <= 0.0 && info_.gameType != 3) {  // MultiPlayerGameMode.interact: a thing under the crosshair, nearer than any block, gets the click
         double distance = 0.0;
-        const int entity = entityUnderCrosshair(eye, look, std::min(3.0, target_ ? target_->distance : 3.0), &distance);
+        const int entity = entityUnderCrosshair(eye, look, std::min(entityReach, target_ ? target_->distance : entityReach), &distance);
         if (entity >= 0) {
             const auto found = remote_->players().find(entity);
             if (found != remote_->players().end()) {
@@ -413,6 +419,18 @@ void GameSession::interact(double dt, bool active) {
     }
     if (attack && !creative()) digSurvival(dt, freshPress);
     if (use && placeCooldown_ <= 0.0 && !remote_ && !inventory_.selectedItem().isEmpty()) {  // (on a server the click goes to it)
+        // SpearItem.use: a spear's right click is a jab at a mob in its four-block reach.
+        if (spear && mobSim_ && info_.gameType != 3) {
+            const int mob = mobSim_->pick(eye, look, std::min(4.0, target_ ? target_->distance : 4.0));
+            if (mob >= 0) {
+                attackMob(mob);
+                swingArm();
+                hand_.resetAttackStrength();
+                sinceAttack_ = 0;
+                placeCooldown_ = kRepeatDelay;
+                return;
+            }
+        }
         if (!usingSpyglass_ && inventory_.selectedItem().type().name == "spyglass") {
             if (target_ && !player_.sneaking && redstone_ && redstone_->use(target_->x, target_->y, target_->z)) {
                 swingArm();
