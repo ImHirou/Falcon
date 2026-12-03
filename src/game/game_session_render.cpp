@@ -240,6 +240,14 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
                 pose.rightArmPose = (mainRight ? mainHolds : offHolds) ? ArmPose::Item : ArmPose::Empty;
                 pose.leftArmPose = (mainRight ? offHolds : mainHolds) ? ArmPose::Item : ArmPose::Empty;
             }
+            if (usingItem_ && !usingSpyglass_) {  // the arm of the hand that is eating or drinking
+                const ItemStack& usingStack = usedOffhand_ ? inventory_.offhand() : inventory_.selectedItem();
+                if (!usingStack.isEmpty() && usingStack.type().consumable) {
+                    const ArmPose usePose = usingStack.type().consumeAnimation == "drink" ? ArmPose::Drinking : ArmPose::Eating;
+                    const bool usedRight = usedOffhand_ ? !services_.options.mainHandRight : services_.options.mainHandRight;
+                    (usedRight ? pose.rightArmPose : pose.leftArmPose) = usePose;
+                }
+            }
             BodyHands hands;
             body_->render(renderer_.viewProjection(), camPos, pose, &hands);
             if (hands.valid) {

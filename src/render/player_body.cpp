@@ -229,6 +229,12 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
                     arm->rotation[0] = arm->rotation[0] * 0.5f - kPi / 5.0f;
                     arm->rotation[1] = 0.0f;
                     break;
+                case ArmPose::Eating:
+                case ArmPose::Drinking:  // HumanoidModel.poseRightArm: the hand comes to the mouth, following the head
+                    arm->rotation[0] = -1.5f + headX * 0.5f;
+                    arm->rotation[1] = headY * 0.5f;
+                    arm->rotation[2] = 0.0f;
+                    break;
                 case ArmPose::CrossbowHold: {  // AnimationUtils.animateCrossbowHold: the crossbow forward along the look in the main arm, the other arm under it
                     const bool rightHanded = !left;
                     EntityPart* holding = rightHanded ? rightArm : leftArm;

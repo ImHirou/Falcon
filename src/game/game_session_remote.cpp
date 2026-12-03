@@ -1152,6 +1152,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
             if (stack.isEmpty()) return ArmPose::Empty;
             if (!p.swinging && stack.charged && stack.type().name == "crossbow") return ArmPose::CrossbowHold;  // a loaded crossbow is held up
             if (beingUsed) {
+                if (stack.type().consumable) return stack.type().consumeAnimation == "drink" ? ArmPose::Drinking : ArmPose::Eating;
                 const std::string& name = stack.type().name;
                 if (name == "crossbow") return ArmPose::CrossbowCharge;
                 if (name == "shield") return ArmPose::Block;
