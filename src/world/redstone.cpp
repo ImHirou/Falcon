@@ -406,7 +406,57 @@ void Redstone::evaluate(int x, int y, int z) {
             return;
         case kPiston: {  // a piston extends when powered and retracts when the signal goes away
             const bool powered = hasNeighborSignal(x, y, z);
-            if (powered != isTrue(b, "powered")) host_.setBlock(x, y, z, registry_.with(b, "powered", powered ? "true" : "false"));
+            const bool extended = isTrue(b, "extended");
+            if (powered == extended) return;
+            const int facing = faceOf(b, "facing");
+            if (facing < 0) return;
+            const int fx = x + kDx[facing], fy = y + kDy[facing], fz = z + kDz[facing];
+            const bool sticky = registry_.type(b).name.find("sticky") != std::string::npos;
+            const auto replaceable = [&](Block block) { return registry_.isAir(block) || registry_.state(block).has(kStateReplaceable); };
+            const auto movable = [&](Block block) {
+                if (registry_.isAir(block)) return true;
+                const StateInfo& s = registry_.state(block);
+                if (s.has(kStateLiquid)) return false;
+                const std::string& name = registry_.type(block).name;
+                return name != "bedrock" && name != "obsidian" && name.find("piston") == std::string::npos && name.find("chest") == std::string::npos;
+            };
+            const auto sound = [&](const char* event, float volume) {
+                if (host_.sound) host_.sound(event, volume, 1.0f, x + 0.5, y + 0.5, z + 0.5);
+            };
+            const auto pistonHead = registry_.find("piston_head");
+            if (!pistonHead) return;
+            Block head = registry_.with(*pistonHead, "facing", kFaceName[facing]);
+            head = registry_.with(head, "type", sticky ? "sticky" : "normal");
+            head = registry_.with(head, "short", "false");
+            if (powered) {
+                const Block front = block(fx, fy, fz);
+                const int ax = fx + kDx[facing], ay = fy + kDy[facing], az = fz + kDz[facing];
+                if (replaceable(front)) {
+                    host_.setBlock(fx, fy, fz, head);
+                    host_.setBlock(x, y, z, registry_.with(b, "extended", "true"));
+                    sound("block.piston.extend", 0.5f);
+                } else if (movable(front) && replaceable(block(ax, ay, az))) {
+                    host_.setBlock(ax, ay, az, front);
+                    host_.setBlock(fx, fy, fz, head);
+                    host_.setBlock(x, y, z, registry_.with(b, "extended", "true"));
+                    sound("block.piston.extend", 0.5f);
+                }
+            } else {
+                const Block front = block(fx, fy, fz);
+                const bool hasHead = registry_.state(front).block == registry_.state(*pistonHead).block;
+                if (hasHead) {
+                    const int ax = fx + kDx[facing], ay = fy + kDy[facing], az = fz + kDz[facing];
+                    const Block pulled = block(ax, ay, az);
+                    if (sticky && !registry_.isAir(pulled) && movable(pulled)) {
+                        host_.setBlock(fx, fy, fz, pulled);
+                        host_.setBlock(ax, ay, az, Block::Air);
+                    } else {
+                        host_.setBlock(fx, fy, fz, Block::Air);
+                    }
+                }
+                host_.setBlock(x, y, z, registry_.with(b, "extended", "false"));
+                sound("block.piston.contract", 0.5f);
+            }
             return;
         }
         case kLever:
