@@ -49,6 +49,18 @@ void GameSession::tickFovModifier() {
     fovModifier_ = std::clamp(fovModifier_ + (target - fovModifier_) * 0.5f, 0.1f, 1.5f);
 }
 
+void GameSession::beginSleep(int x, int y, int z) {
+    sleeping_ = true;
+    sleepTicks_ = 0;
+    sleepSpawnSet_ = false;
+    sleepBed_ = {x + 0.5, y + 1.0, z + 0.5};
+    player_.setPosition(x + 0.5, y + 0.5625, z + 0.5);  // the bed's top
+    player_.vx = player_.vy = player_.vz = 0.0;
+    player_.fallFlying = false;
+    player_.flying = false;
+    player_.setSleeping(true);
+}
+
 void GameSession::tickPlayer(double seconds, bool steering) {
     tickAccumulator_ += std::max(seconds, 0.0);
     const int due = static_cast<int>(tickAccumulator_ / kTickSeconds);
@@ -62,8 +74,20 @@ void GameSession::tickPlayer(double seconds, bool steering) {
     const int limit = remote_ ? kMaxRemoteTicksPerFrame : kMaxTicksPerFrame;
     for (int i = 0; i < std::min(due, limit); ++i) {
         playerAgeTicks_ += 1.0;
+        if (sleeping_) {  // the player lies still while the clock and the world go on
+            ++sleepTicks_;
+            if (!sleepSpawnSet_ && sleepTicks_ >= 20) {
+                spawn_ = sleepBed_;
+                setDayTime((dayTime() / 24000 + 1) * 24000);
+                sleepSpawnSet_ = true;
+            }
+            if (sleepTicks_ >= 60) {
+                sleeping_ = false;
+                player_.setSleeping(false);
+            }
+        }
         bool jumpedThisTick = false;
-        if (!pinnedPose_) {  // (a pinned camera, for screenshots, freezes the player; the world goes on)
+        if (!pinnedPose_ && !sleeping_) {  // (a pinned camera, for screenshots, freezes the player; the world goes on)
             const double vx = player_.vx, vy = player_.vy, vz = player_.vz;  // (what it was going at, for a splash)
             if (riding()) {
                 tickRiding(input);

@@ -573,9 +573,18 @@ void Player::setPosition(double newX, double newY, double newZ) {
     z = zo = newZ;
 }
 
+void Player::setSleeping(bool sleeping) {
+    setPose(sleeping ? PlayerPose::Sleeping : PlayerPose::Standing);
+}
+
 void Player::toggleFlying() {
     if (!canFly) return;
     flying = !flying;
+    if (flying) {
+        fallFlying = false;
+        fallFlyTicks = 0;
+        rocketBoostTicks = 0;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

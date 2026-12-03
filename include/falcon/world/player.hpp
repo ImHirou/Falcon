@@ -22,7 +22,7 @@ struct PlayerInput {
     bool sprint = false;
 };
 
-enum class PlayerPose : std::uint8_t { Standing, Crouching, Swimming, FallFlying };
+enum class PlayerPose : std::uint8_t { Standing, Crouching, Swimming, FallFlying, Sleeping };
 
 // The player's attributes (attributes.json, entities.minecraft:player); the doubles are the game's own, a float
 // attribute such as the 0.1f movement speed shows as its double value.
@@ -127,6 +127,8 @@ public:
     void setPosition(double newX, double newY, double newZ);
     // Creative: turns flying on or off (does nothing without canFly).
     void toggleFlying();
+    // A bed: the lying pose and, on waking, standing again.
+    void setSleeping(bool sleeping);
     [[nodiscard]] int takeFallDamage() {
         const int d = lastFallDamage;
         lastFallDamage = 0;

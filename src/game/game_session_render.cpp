@@ -501,6 +501,13 @@ void GameSession::renderHud(GuiGraphics& g, int guiWidth, int guiHeight, bool ch
 
     // The chat: faded on the HUD, full and scrollable when its screen is open (F1 hides it unless it is open).
     if (!hudHidden_ || chatFocused) chat_.render(g, guiWidth, guiHeight, services_.options, chatFocused);
+
+    if (sleeping_) {  // the sleep fade: in over the first second, held, out over the last
+        const float t = static_cast<float>(sleepTicks_) / 20.0f;
+        const float fade = t < 1.0f ? t : (t < 2.0f ? 1.0f : std::max(0.0f, 3.0f - t));
+        const auto alpha = static_cast<std::uint32_t>(std::lround(std::clamp(fade, 0.0f, 1.0f) * 255.0f));
+        if (alpha > 0) g.fill(0, 0, guiWidth, guiHeight, alpha << 24);
+    }
 }
 
 void GameSession::drawSpyglassOverlay(GuiGraphics& g, int guiWidth, int guiHeight) {

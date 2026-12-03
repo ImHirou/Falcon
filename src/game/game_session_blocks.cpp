@@ -282,6 +282,7 @@ bool GameSession::useItemRemote() {
 }
 
 void GameSession::interact(double dt, bool active) {
+    if (sleeping_) return;
     const auto look = Look{player_.yaw, player_.pitch}.forward();
     const std::array<double, 3> eye = player_.eyePosition(partialTick_);
     target_ = raycastBlocks(renderer_.level(), eye, look, kReach);
@@ -487,6 +488,18 @@ void GameSession::interact(double dt, bool active) {
     if (use && placeCooldown_ <= 0.0 && !remote_ && !usingItem_ && info_.gameType < 2 && !inventory_.selectedItem().isEmpty()) {
         const std::string& bucketName = inventory_.selectedItem().type().name;
         if ((bucketName == "bucket" || bucketName == "water_bucket" || bucketName == "lava_bucket") && useBucket(eye, look)) {
+            placeCooldown_ = kRepeatDelay;
+            return;
+        }
+    }
+    // BedBlock.use / ServerPlayer.startSleepInBed: at night a bed sets the respawn and skips to
+    // morning (the sleeping pose and the fade are not drawn).
+    if (target_ && !remote_ && isBlockNamed(renderer_.level().block(target_->x, target_->y, target_->z), "_bed") &&
+        !(player_.sneaking && !inventory_.selectedItem().isEmpty())) {
+        const long long t = ((dayTime() % 24000) + 24000) % 24000;
+        if (t >= 12542 && t < 23460) {
+            beginSleep(target_->x, target_->y, target_->z);
+            swingArm();
             placeCooldown_ = kRepeatDelay;
             return;
         }

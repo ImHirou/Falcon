@@ -591,6 +591,13 @@ private:
     WaterFogTable waterFogs_;       // each biome's water fog colour and reach
     double partialTick_ = 0.0;      // how far the frame is into the next tick (0..1), for the interpolated camera
     std::array<double, 3> spawn_{};
+    // A bed: the player lies still, the screen fades black, the clock skips to morning and then the
+    // player stands up (ServerPlayer.startSleepInBed, without the multiplayer wake rules).
+    bool sleeping_ = false;
+    int sleepTicks_ = 0;
+    bool sleepSpawnSet_ = false;
+    std::array<double, 3> sleepBed_{};
+    void beginSleep(int x, int y, int z);
     double breakCooldown_ = 0.0;
     // Digging in survival (the game's MultiPlayerGameMode): the block being dug, how much of it is gone, the game ticks spent on it, the pause after one broke.
     std::optional<std::array<int, 3>> digPos_;
