@@ -362,7 +362,8 @@ void GameSession::interact(double dt, bool active) {
         stopDigging();
     }
     if (!use) {
-        placeCooldown_ = 0.0;
+        // Minecraft.rightClickDelay is not cleared by letting go: clicking again at once must not
+        // place a second block (it put gravity blocks inside the one that had just started to fall).
         unsupportedHint_ = false;
     }
     if (remote_) {  // using an item (eating, drawing a bow ...) goes to the server once; letting go tells it that the use stopped
