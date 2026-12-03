@@ -456,6 +456,14 @@ void GameSession::interact(double dt, bool active) {
             swingArm();
             return;
         }
+        // GoatHornItem.use: play the horn and wait its seven seconds.
+        const std::string& heldName = inventory_.selectedItem().type().name;
+        if (heldName == "goat_horn") {
+            playWorldSound("item.goat_horn.sound.0", SoundSource::Players, 1.0f, 1.0f);
+            placeCooldown_ = 7.0;
+            swingArm();
+            return;
+        }
     }
     // BucketItem.use: an empty bucket scoops up a source of water or lava (or milks a cow), a full one puts its source down: aimed at the air or at a block, in range.
     if (use && placeCooldown_ <= 0.0 && !remote_ && !usingItem_ && info_.gameType < 2 && !inventory_.selectedItem().isEmpty()) {
