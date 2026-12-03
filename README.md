@@ -205,18 +205,18 @@ The code is three libraries, each depending only on the one before it (the build
 
 ```
 Falcon/
-├── CMakeLists.txt, CMakePresets.json
-├── docs/UI.md          how to use the UI library: add a button, a screen, a settings screen
-├── include/falcon/ + src/
-│   ├── util/ assets/ text/ gfx/ platform/
-│   │                   falcon_base  - asset reading + layered resource packs, fonts, OpenGL, the window,
-│   │                                NBT read/write, styled (coloured) text
-│   ├── ui/             falcon_ui    - the Minecraft-style UI library: widgets, Screen, ListScreen,
-│   │                                ConfirmScreen, ScrollList, tooltips, layout helpers, UiContext
-│   └── game/ audio/ packs/ world/ net/ render/ resource_reloader  client.cpp
-│                       falcon_core  - the game: every concrete screen, sound, packs, worlds,
-│                                    servers.dat, server status pings, the loop
-└── tests/              unit tests for everything that needs no GL context (CTest)
+â”œâ”€â”€ CMakeLists.txt, CMakePresets.json
+â”œâ”€â”€ docs/UI.md          how to use the UI library: add a button, a screen, a settings screen
+â”œâ”€â”€ include/falcon/ + src/
+â”‚   â”œâ”€â”€ util/ assets/ text/ gfx/ platform/
+â”‚   â”‚                   falcon_base  - asset reading + layered resource packs, fonts, OpenGL, the window,
+â”‚   â”‚                                NBT read/write, styled (coloured) text
+â”‚   â”œâ”€â”€ ui/             falcon_ui    - the Minecraft-style UI library: widgets, Screen, ListScreen,
+â”‚   â”‚                                ConfirmScreen, ScrollList, tooltips, layout helpers, UiContext
+â”‚   â””â”€â”€ game/ audio/ packs/ world/ net/ render/ resource_reloader  client.cpp
+â”‚                       falcon_core  - the game: every concrete screen, sound, packs, worlds,
+â”‚                                    servers.dat, server status pings, the loop
+â””â”€â”€ tests/              unit tests for everything that needs no GL context (CTest)
 ```
 
 ## UI library
@@ -242,13 +242,13 @@ and the menu backdrop through the `UiContext` interface the game implements.
   (the game's default "Menu Background Blur" of 5) and a 25% black tint, a "FOV: Normal" slider
   (30-110, drag or click), Online..., the ten settings buttons in the game's 2x5 grid, and Done.
   Done and Escape return to the main menu. The settings buttons are inert for now.
-- **Music & Sounds** (Options → "Music & Sounds..."): a volume slider per sound category (Master
+- **Music & Sounds** (Options â†’ "Music & Sounds..."): a volume slider per sound category (Master
   full width, the rest two per row, "Master Volume: OFF" only at exactly 0%), Device, Closed
   Captions, Directional Audio, Music Frequency and Music Toast. The rows scroll at the default
   window size (mouse wheel 12px per notch, draggable scrollbar). Sliders apply live, click on
   release, and on the title screen play each category's preview sound; cycle buttons step on click
   and go backwards on shift+click.
-- **Resource Packs** (Options → "Resource Packs..."): Available and Selected lists with the game's
+- **Resource Packs** (Options â†’ "Resource Packs..."): Available and Selected lists with the game's
   three built-in packs (Default, High Contrast, Programmer Art) plus anything in
   `.minecraft/resourcepacks` (folders and zips, with icon, title and two-line description). Hover a
   row for the select / unselect / move arrows; the search box filters live; Done and Escape keep the
@@ -455,9 +455,6 @@ running next to it keeps the machine.
   what they say to the player appears in the chat (`FALCON_NO_MODS=1` turns it off). The items, blocks and keys a mod registers are added to the game (with the textures, models and translations of its jar), its HUD
   handlers draw on the screen, its buttons appear on the screens it names, and `KeyMapping` keys work. `falcon_jvm_run` runs a mod from
   the command line; `falcon_jvm_tests` runs one compiled by the JDK.
-- **The mod platform** (`modapi/`, [docs/MODAPI.md](docs/MODAPI.md)): the game's, Fabric's and the libraries' classes that mods call, written in Java as Falcon's own and loaded by the VM as real classes (events, registries, commands, a
-  reflective Gson, `java.nio.file`, streams ...), with what they draw (the screen, the level through a render pipeline) handed to the client, which draws it with its own OpenGL or Vulkan drawing. Driven by the
-  wWaypoints mod: it starts with its real configuration, registers its keys and commands, and submits the geometry of its highlights. Its screens, networking and Mixin injectors are not done.
 - **More F3 chords** (`src/game/game_session_debug.cpp`, geometry and colours from the 26.3 classes `ChunkBorderRenderer` and `EntityHitboxDebugRenderer`): F3 + G chunk borders
   (the corners of the chunks round yours in faint red, your chunk's four edges with a line every two blocks in yellow and teal, blue rings every 16 blocks, and your section as a box
   that shows through the ground), F3 + B hitboxes (each entity's box in green, a red line at its eyes, a blue arrow where it looks, a yellow one where it is going; the player's own from
@@ -492,7 +489,7 @@ running next to it keeps the machine.
   the loading area could never finish and the screen stayed up for good.
 - **Chat** opens with the Chat key (empty) or the Command key (a `/`), like the game: a full-width input box with a blinking caret,
   the log at the bottom-left that fades each message out over 200 ticks, Up/Down for the sent-message history, PageUp/PageDown and
-  the wheel to scroll, and § colour codes. There is no server, so a message shows as `<Player> ...` and a `/command` gets the game's
+  the wheel to scroll, and Â§ colour codes. There is no server, so a message shows as `<Player> ...` and a `/command` gets the game's
   "Unknown or incomplete command" reply; nothing is actually executed.
 - **Grass, leaves and water follow the biome** (the game's colour maps, overrides, the swamp and dark-forest modifiers, blended over a
   5 x 5 area like the default Biome Blend).
@@ -652,7 +649,7 @@ All of these follow the 26.3 layouts and strings (read from the game's classes),
   options, Preferences), **Controls**, **Mouse Settings**. The **Graphics API** button offers OpenGL and Vulkan (no "Default"; Metal
   is meant to follow). Both draw the game; when Vulkan cannot be used the window falls back to OpenGL and the start-up log says why. How the Vulkan
   renderer works, how it was checked and what is not done is in [docs/RENDERING.md](docs/RENDERING.md). The Video Settings screen has tabs down the left (Display, Quality & Performance, Preferences, LODs).
-- **Key Binds** (Controls → "Key Binds..."): all 62 actions of the 26.3 client in the game's eight
+- **Key Binds** (Controls â†’ "Key Binds..."): all 62 actions of the 26.3 client in the game's eight
   categories (Movement, Miscellaneous, Multiplayer, Gameplay, Inventory, Creative Mode, Spectator,
   Debug), sorted by their names in the current language like the game does, each with its key button
   and a Reset button. Click a key button (it reads `> KEY <`, underlined), then press a key or click

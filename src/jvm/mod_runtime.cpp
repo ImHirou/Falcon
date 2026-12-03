@@ -4,7 +4,6 @@
 #include "falcon/mods/optimization_mods.hpp"
 #include "falcon/util/log.hpp"
 
-#include "falcon/jvm/modapi.hpp"
 
 #include "shim_util.hpp"
 
@@ -108,13 +107,6 @@ ModInstance::ModInstance(const std::filesystem::path& jarPath, const RunOptions&
 
     vm_ = std::make_unique<Vm>();
     Vm& vm = *vm_;
-    if (options.platform) {
-        if (auto api = modApiJar()) {  // the game, as Falcon's own Java classes: real objects instead of stand-ins
-            vm.addPlatformJar(api);
-            installHostNatives(vm);
-            platform_ = true;
-        }
-    }
     vm.host.gameDir = options.gameDir;
     vm.host.modsDir = options.modsDir;
     vm.host.loadedMods = options.loadedMods;
@@ -210,7 +202,7 @@ ModInstance::ModInstance(const std::filesystem::path& jarPath, const RunOptions&
     finish();
 }
 
-// One of the platform's event entry points (modapi/src/net/falcon/Events.java), with a budget of its own; an event that throws five times in a row is switched off.
+// One of the event entry points, with a budget of its own; an event that throws five times in a row is switched off. (The Java platform that used to answer these was removed.)
 bool ModInstance::runEvent(const char* name, const char* desc, const Value* args, std::uint64_t budget) {
     if (!vm_) return false;
     Vm& vm = *vm_;

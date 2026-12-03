@@ -1,4 +1,4 @@
-// Reflection for the platform's java.lang.reflect (modapi/jdk/java/lang/reflect, modapi/src/net/falcon/jdk/ClassExt.java): finding a method, a field or a constructor by name, calling it, reading and
+// Reflection for java.lang.reflect: finding a method, a field or a constructor by name, calling it, reading and
 // writing a field, by class name. What a mod does with these is mostly to look for another mod's classes (a compatibility probe, answered with ClassNotFoundException when they are not there) and
 // to call into its own or the game's.
 #include "falcon/jvm/vm.hpp"

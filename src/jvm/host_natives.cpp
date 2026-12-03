@@ -1,4 +1,4 @@
-// The natives of net.falcon.Host (modapi/src/net/falcon/Host.java): what the client lends the mods, and what the mods hand back. Every one reads the HostState the client filled in before it called
+// The natives of net.falcon.Host: what the client lends the mods, and what the mods hand back. Every one reads the HostState the client filled in before it called
 // into the mod, or writes into the capture the client reads after.
 #include "falcon/jvm/vm.hpp"
 

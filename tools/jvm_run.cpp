@@ -1,10 +1,9 @@
 // Runs the start-up code of Fabric and Quilt mods through the VM (jvm/vm.hpp) and says what they did: falcon_jvm_run <mod.jar> [more.jar ...] [--verbose]
 // With --refs it lists instead every method and field of a class outside the mod and outside java/ that the mod's classes name (what its API surface is), most used class first; --jdk-gaps lists the
-// JDK calls the VM cannot answer; --sim <mod.jar> <game folder> starts the mod on the platform, opens a world around a player and runs ticks and frames, printing what the mod did.
+// JDK calls the VM cannot answer; --sim <mod.jar> <game folder> starts the mod with stand-ins, opens a world around a player and runs ticks and frames, printing what the mod did.
 #include "falcon/assets/zip_archive.hpp"
 #include "falcon/jvm/class_file.hpp"
 #include "falcon/jvm/mod_runtime.hpp"
-#include "falcon/jvm/modapi.hpp"
 #include "falcon/jvm/vm.hpp"
 
 #include <algorithm>
@@ -17,9 +16,8 @@
 
 namespace {
 
-// gaps: only java/ and javax/ references, and only those this VM cannot answer (a class it does not have, or a method of one it has); api: the references to the game, the loader and libraries that the platform jar
-// (modapi) does not have yet
-int listReferences(const char* path, bool gaps, bool api = false) {
+// gaps: only java/ and javax/ references, and only those this VM cannot answer (a class it does not have, or a method of one it has)
+int listReferences(const char* path, bool gaps) {
     auto zip = falcon::ZipArchive::open(path);
     if (!zip) {
         std::fprintf(stderr, "not a jar: %s\n", path);
@@ -30,10 +28,6 @@ int listReferences(const char* path, bool gaps, bool api = false) {
         if (name.size() > 6 && name.compare(name.size() - 6, 6, ".class") == 0) own.insert(name.substr(0, name.size() - 6));
     }
     falcon::jvm::Vm vm;
-    if (api) {
-        if (auto platform = falcon::jvm::modApiJar()) vm.addPlatformJar(platform);
-        falcon::jvm::installHostNatives(vm);
-    }
     std::map<std::string, std::map<std::string, int>> refs;  // class -> "name desc" -> uses
     for (const std::string& name : own) {
         const auto bytes = zip->read(name + ".class");
@@ -99,7 +93,7 @@ int simulate(const char* jar, const char* gameDir, int ticks, const std::vector<
     const char nul = 0;
     options.loadedMods.push_back(std::string("wwaypoints") + nul + "0.9.0" + nul + "wWaypoints");
     falcon::jvm::ModInstance mod(jar, options);
-    std::printf("start-up: %.1f ms, %llu instructions, platform %s\n", mod.report().milliseconds, static_cast<unsigned long long>(mod.report().instructions), mod.onPlatform() ? "yes" : "no");
+    std::printf("start-up: %.1f ms, %llu instructions (stand-ins)\n", mod.report().milliseconds, static_cast<unsigned long long>(mod.report().instructions));
     falcon::jvm::HostState& h = mod.host();
     h.dimension = "minecraft:overworld";
     h.worldName = "New World";
@@ -188,7 +182,6 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--refs") == 0 && i + 1 < argc) return listReferences(argv[++i], false);
         if (std::strcmp(argv[i], "--jdk-gaps") == 0 && i + 1 < argc) return listReferences(argv[++i], true);
-        if (std::strcmp(argv[i], "--api-gaps") == 0 && i + 1 < argc) return listReferences(argv[++i], false, true);
         const falcon::jvm::ModReport r = falcon::jvm::runMod(argv[i]);
         std::printf("== %s (%s %s): %.1f ms, %llu instructions\n", r.name.empty() ? argv[i] : r.name.c_str(), r.loader.c_str(), r.modId.c_str(), r.milliseconds, static_cast<unsigned long long>(r.instructions));
         for (const std::string& line : falcon::jvm::summarize(r)) std::printf("   %s\n", line.c_str());
