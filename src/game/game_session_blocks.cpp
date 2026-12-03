@@ -60,6 +60,15 @@ void GameSession::attackMob(int id) {
     const bool strong = strength > 0.9f;
     const bool crit = strong && player_.fallDistance > 0.0 && !player_.onGround && !player_.inWater && !player_.sprinting;
     if (crit) damage *= 1.5f;
+    // MaceItem: a falling smash adds 4 damage a block fallen (three blocks is the base cap) and
+    // uses the fall up. Density would raise the cap; enchantments are not modelled.
+    const bool maceSmash = !held.isEmpty() && held.type().name == "mace" && player_.fallDistance > 0.0 && !player_.onGround;
+    if (maceSmash) {
+        const float fallen = static_cast<float>(std::min(player_.fallDistance, 3.0));
+        damage += 4.0f * fallen;
+        player_.fallDistance = 0.0;
+        playWorldSound("item.mace.smash_ground", SoundSource::Players, 1.0f, 1.0f);
+    }
     const bool sprintHit = strong && player_.sprinting;
     const std::string sound = crit ? "entity.player.attack.crit" : strong ? (player_.sprinting ? "entity.player.attack.knockback" : "entity.player.attack.strong") : "entity.player.attack.weak";
     playWorldSound(sound, SoundSource::Players, 1.0f, 1.0f);
