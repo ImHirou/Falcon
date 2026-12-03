@@ -543,6 +543,12 @@ void Player::tick(const PlayerInput& input, const Level& level) {
     wasUnderwater_ = eyesInWater_;
     baseTick();
     aiStep(input);
+    // Creative flight and an elytra glide are exclusive (Player.updatePlayerAbilities stops gliding
+    // when flight is turned on): otherwise holding jump flew up while the wings were still spread.
+    if (flying) {
+        fallFlying = false;
+        fallFlyTicks = 0;
+    }
     fallFlyTicks = fallFlying ? fallFlyTicks + 1 : 0;  // LivingEntity.tick
     if (fallFlying && rocketBoostTicks > 0) {          // FireworkRocketEntity.tick: a rocket attached to a glider pushes it toward where it looks
         const auto look = lookVector();

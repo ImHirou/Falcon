@@ -246,7 +246,7 @@ void Player::updateFallFlying() {
 
 // Player.tryToStartFallFlying.
 bool Player::tryToStartFallFlying() {
-    if (!fallFlying && canGlide() && !(inWater || isInLava())) {
+    if (!flying && !fallFlying && canGlide() && !(inWater || isInLava())) {
         fallFlying = true;
         return true;
     }
