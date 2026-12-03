@@ -498,6 +498,36 @@ void GameSession::interact(double dt, bool active) {
                 swingArm();
                 return;
             }
+            // AxeItem strips a log, wood, stem or hyphae: the stripped block keeps its axis and the
+            // axe loses a point of durability (not in creative).
+            if (!remote_) {
+                const ItemStack& held = inventory_.selectedItem();
+                const std::string heldName = held.isEmpty() ? std::string() : held.type().name;
+                if (!held.isEmpty() && heldName.size() > 4 && heldName.compare(heldName.size() - 4, 4, "_axe") == 0) {
+                    const std::string blockName = registry_->type(clicked).name;
+                    const std::size_t colon = blockName.find(':');
+                    const std::string path = colon == std::string::npos ? blockName : blockName.substr(colon + 1);
+                    const bool strippable = path.find("_log") != std::string::npos || path.find("_wood") != std::string::npos ||
+                                            path.find("_stem") != std::string::npos || path.find("_hyphae") != std::string::npos || path == "bamboo_block";
+                    if (strippable) {
+                        const std::string nameSpace = colon == std::string::npos ? std::string("minecraft:") : blockName.substr(0, colon + 1);
+                        if (const auto stripped = registry_->find(nameSpace + "stripped_" + path)) {
+                            Block replaced = *stripped;
+                            if (const std::string_view axis = registry_->get(clicked, "axis"); !axis.empty()) replaced = registry_->with(replaced, "axis", axis);
+                            setBlock(target_->x, target_->y, target_->z, replaced);
+                            const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
+                            playWorldSound("item.axe.strip", SoundSource::Blocks, 1.0f, 1.0f, &where);
+                            if (!creative()) {
+                                ItemStack& axe = inventory_.selectedItem();
+                                const int max = axe.maxDamage();
+                                if (max > 0 && ++axe.damage >= max) axe = ItemStack();
+                            }
+                            swingArm();
+                            return;
+                        }
+                    }
+                }
+            }
         }
         // A crafting table, chest, furnace ...: its window opens (sneaking with something in the hand puts the item down instead).
         if (!remote_ && !(player_.sneaking && !inventory_.selectedItem().isEmpty()) && useBlockContainer(target_->x, target_->y, target_->z)) {
