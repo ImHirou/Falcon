@@ -18,14 +18,15 @@ bool GameSession::canConsume(const ItemStack& stack) const {
     return true;
 }
 
-void GameSession::startUsingItem() {
-    const ItemStack& held = inventory_.selectedItem();
+void GameSession::startUsingItem(bool offhand) {
+    const ItemStack& held = offhand ? inventory_.offhand() : inventory_.selectedItem();
     if (held.isEmpty() || !held.type().consumable) return;
     const int ticks = static_cast<int>(held.type().consumeSeconds * 20.0f);
-    usedSlot_ = inventory_.selected;
+    usedSlot_ = offhand ? Inventory::kOffhand : inventory_.selected;
+    usedOffhand_ = offhand;
     useTicksLeft_ = useDuration_ = std::max(ticks, 1);
     usingItem_ = true;
-    swingArm();
+    swingArm(offhand);
 }
 
 void GameSession::stopUsingItem() {
@@ -33,6 +34,7 @@ void GameSession::stopUsingItem() {
     useTicksLeft_ = 0;
     useDuration_ = 0;
     usedSlot_ = -1;
+    usedOffhand_ = false;
 }
 
 // Consumable.emitParticlesAndSounds: a bite is quiet or loud by chance with a pitch around 1, a sip is quiet with a pitch of 0.9 to 1. (The crumbs that fly from a bite are not drawn.)
@@ -47,7 +49,7 @@ void GameSession::emitUseEffects(const ItemType& type) {
 void GameSession::tickUsingItem() {
     if (!usingItem_) return;
     ItemStack& held = inventory_.item(usedSlot_);
-    if (!useHeld_ || dead_ || info_.gameType == 3 || inventory_.selected != usedSlot_ || held.isEmpty() || !held.type().consumable) {
+    if (!useHeld_ || dead_ || info_.gameType == 3 || (!usedOffhand_ && inventory_.selected != usedSlot_) || held.isEmpty() || !held.type().consumable) {
         stopUsingItem();
         return;
     }

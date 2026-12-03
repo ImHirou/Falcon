@@ -188,8 +188,8 @@ bool GameSession::useFireStarter(const std::string& item, const BlockHit& hit) {
     return true;
 }
 
-void GameSession::swingArm() {
-    hand_.swing();
+void GameSession::swingArm(bool offhand) {
+    hand_.swing(offhand);
     if (remote_) remote_->sendSwing();
 }
 
@@ -274,7 +274,7 @@ bool GameSession::useItemRemote() {
                                            "_sign", "bell", "respawn_anchor", "cake", "flower_pot", "ender_chest", "crafter", "vault", "decorated_pot", "candle", "campfire"};
     for (const char* part : kAnswers) {
         if (name.find(part) != std::string::npos) {
-            swingArm();
+            swingArm(offHand);
             return false;
         }
     }
@@ -325,6 +325,34 @@ void GameSession::interact(double dt, bool active) {
     const std::string& aimedName = aimed.type().name;
     const bool spear = !aimed.isEmpty() && aimedName.size() > 6 && aimedName.compare(aimedName.size() - 6, 6, "_spear") == 0;
     const double entityReach = spear ? 4.0 : 3.0;
+    // Minecraft.startUseItem walks the two hands: the main hand first, then the offhand when the
+    // main one has nothing that can be used (a sword or a pickaxe, say) or is empty.
+    ItemStack& mainStack = inventory_.selectedItem();
+    const std::string mainName = mainStack.isEmpty() ? std::string() : mainStack.type().name;
+    bool mainUse = false;
+    if (!mainStack.isEmpty()) {
+        mainUse = mainStack.type().blockIndex >= 0 || mainStack.type().consumable || mainStack.type().armorSlot != EquipSlot::None ||
+                  !mainStack.type().spawnEntityOrDerived().empty();
+        static const char* const kUseItems[] = {"spyglass", "goat_horn", "firework_rocket", "flint_and_steel", "fire_charge", "ender_eye", "bucket", "water_bucket",
+                                                "lava_bucket", "milk_bucket", "powder_snow_bucket", "shield", "trident", "bow", "crossbow", "fishing_rod", "lead", "brush",
+                                                "shears", "honey_bottle", "saddle", "name_tag", "bone", "item_frame", "glow_item_frame", "painting", "armor_stand",
+                                                "end_crystal", "egg", "snowball", "ender_pearl", "experience_bottle", "wind_charge", "minecart", "oak_boat"};
+        for (const char* name : kUseItems) if (mainName == name) mainUse = true;
+        if (mainName.ends_with("_boat") || mainName.ends_with("_minecart") || mainName.ends_with("_bucket") || mainName.ends_with("_shovel") ||
+            mainName.ends_with("_hoe") || mainName.ends_with("_spear")) mainUse = true;
+        if (mainName.ends_with("_sword") || mainName.ends_with("_pickaxe") || mainName == "mace") mainUse = false;
+        if (mainName.ends_with("_axe")) {  // the axe strips only a log, wood, stem or hyphae; elsewhere the offhand may act
+            mainUse = false;
+            if (target_) {
+                const std::string& clicked = registry_->type(registry_->state(renderer_.level().block(target_->x, target_->y, target_->z)).block).name;
+                mainUse = clicked.find("_log") != std::string::npos || clicked.find("_wood") != std::string::npos ||
+                          clicked.find("_stem") != std::string::npos || clicked.find("_hyphae") != std::string::npos || clicked == "bamboo_block";
+            }
+        }
+    }
+    const bool useOffHand = !mainUse && !inventory_.offhand().isEmpty();
+    ItemStack& useStack = useOffHand ? inventory_.offhand() : mainStack;
+    const bool useSpear = !useStack.isEmpty() && useStack.type().name.size() > 6 && useStack.type().name.compare(useStack.type().name.size() - 6, 6, "_spear") == 0;
     if (remote_ && attack) {  // a player or mob under the crosshair, nearer than what is behind it, is hit (not dug at): the server is told, the arm swings, the attack timer starts over
         const int entity = entityUnderCrosshair(eye, look, std::min(entityReach, target_ ? target_->distance : entityReach));
         if (entity >= 0) {
@@ -383,7 +411,7 @@ void GameSession::interact(double dt, bool active) {
         unsupportedHint_ = false;
     }
     if (remote_) {  // using an item (eating, drawing a bow ...) goes to the server once; letting go tells it that the use stopped
-        const ItemStack& held = inventory_.selectedItem();
+        const ItemStack& held = useStack;
         const std::string& heldName = held.isEmpty() ? std::string() : held.type().name;
         const bool usable = !held.isEmpty() && (held.type().food.has_value() || heldName == "bow" || heldName == "crossbow" || heldName == "trident" || heldName == "shield" ||
                                                  heldName == "ender_pearl" || heldName == "snowball" || heldName == "egg" || heldName == "fishing_rod" || heldName == "spyglass" ||
@@ -391,11 +419,11 @@ void GameSession::interact(double dt, bool active) {
                                                  heldName == "lingering_potion" || heldName.find("bucket") != std::string::npos ||
                                                  held.type().armorSlot != EquipSlot::None);  // (armor in the hand goes on by a click)
         if (use && usable && !usingRemote_ && placeCooldown_ <= 0.0) {
-            remote_->sendUseItem(player_.yaw, player_.pitch);
+            remote_->sendUseItem(player_.yaw, player_.pitch, useOffHand);
             usingRemote_ = true;
             placeCooldown_ = kRepeatDelay;
             if (heldName == "spyglass") startUsingSpyglass();
-            else if (!usingItem_ && held.type().consumable && canConsume(held)) startUsingItem();  // (the bites are heard and the hand brings it up while the server counts)
+            else if (!usingItem_ && held.type().consumable && canConsume(held)) startUsingItem(useOffHand);  // (the bites are heard and the hand brings it up while the server counts)
         }
         if (!use && usingRemote_) {
             remote_->sendAction(5);  // RELEASE_USE_ITEM
@@ -404,7 +432,7 @@ void GameSession::interact(double dt, bool active) {
         }
     }
     if (usingSpyglass_) {
-        const ItemStack& held = inventory_.selectedItem();
+        const ItemStack& held = useStack;
         if (!use || dead_ || info_.gameType == 3 || held.isEmpty() || held.type().name != "spyglass") {
             stopUsingSpyglass();
         } else {
@@ -419,27 +447,27 @@ void GameSession::interact(double dt, bool active) {
         sinceAttack_ = 0;
     }
     if (attack && !creative()) digSurvival(dt, freshPress);
-    if (use && placeCooldown_ <= 0.0 && !remote_ && !inventory_.selectedItem().isEmpty()) {  // (on a server the click goes to it)
+    if (use && placeCooldown_ <= 0.0 && !remote_ && !useStack.isEmpty()) {  // (on a server the click goes to it)
         // SpearItem.use: a spear's right click is a jab at a mob in its four-block reach.
-        if (spear && mobSim_ && info_.gameType != 3) {
+        if (useSpear && mobSim_ && info_.gameType != 3) {
             const int mob = mobSim_->pick(eye, look, std::min(4.0, target_ ? target_->distance : 4.0));
             if (mob >= 0) {
                 attackMob(mob);
-                swingArm();
+                swingArm(useOffHand);
                 hand_.resetAttackStrength();
                 sinceAttack_ = 0;
                 placeCooldown_ = kRepeatDelay;
                 return;
             }
         }
-        if (!usingSpyglass_ && inventory_.selectedItem().type().name == "spyglass") {
+        if (!usingSpyglass_ && useStack.type().name == "spyglass") {
             if (target_ && !player_.sneaking && redstone_ && redstone_->use(target_->x, target_->y, target_->z)) {
-                swingArm();
+                swingArm(useOffHand);
                 placeCooldown_ = kRepeatDelay;
                 return;
             }
             if (target_ && !player_.sneaking && useBlockContainer(target_->x, target_->y, target_->z)) {
-                swingArm();
+                swingArm(useOffHand);
                 placeCooldown_ = kRepeatDelay;
                 return;
             }
@@ -447,47 +475,47 @@ void GameSession::interact(double dt, bool active) {
             return;
         }
         // Food, a potion, milk ...: using it starts (a block item, a carrot say, is put down first when there is a place for it).
-        if (!usingItem_ && inventory_.selectedItem().type().consumable && (!target_ || inventory_.selectedItem().type().blockIndex < 0) && canConsume(inventory_.selectedItem())) {
-            startUsingItem();
+        if (!usingItem_ && useStack.type().consumable && (!target_ || useStack.type().blockIndex < 0) && canConsume(useStack)) {
+            startUsingItem(useOffHand);
             placeCooldown_ = kRepeatDelay;
             return;
         }
         // Equippable.swapWithEquipmentSlot: armor used in the hand (aimed at a block or at the air) goes on, and what was worn there comes into the hand.
-        const EquipSlot armorSlot = inventory_.selectedItem().type().armorSlot;
+        const EquipSlot armorSlot = useStack.type().armorSlot;
         if (armorSlot == EquipSlot::Head || armorSlot == EquipSlot::Chest || armorSlot == EquipSlot::Legs || armorSlot == EquipSlot::Feet) {
             const int slot = armorSlot == EquipSlot::Head ? Inventory::kHead : armorSlot == EquipSlot::Chest ? Inventory::kChest : armorSlot == EquipSlot::Legs ? Inventory::kLegs : Inventory::kFeet;
-            std::swap(inventory_.selectedItem(), inventory_.item(slot));
+            std::swap(useStack, inventory_.item(slot));
             placeCooldown_ = kRepeatDelay * 2.0;
             playWorldSound("item.armor.equip_generic", SoundSource::Players, 1.0f, 1.0f);
-            swingArm();
+            swingArm(useOffHand);
             return;
         }
         // FireworkRocketItem.use: a rocket used in the air while gliding goes off attached to the player and pushes the glide along for about a second (10 ticks of the flight duration
         // of 1, and up to 11 more by chance); it is used up (not in creative).
-        if (inventory_.selectedItem().type().name == "firework_rocket" && player_.fallFlying) {
+        if (useStack.type().name == "firework_rocket" && player_.fallFlying) {
             if (!creative()) {
-                inventory_.selectedItem().shrink(1);
-                if (inventory_.selectedItem().isEmpty()) inventory_.selectedItem() = ItemStack();
+                useStack.shrink(1);
+                if (useStack.isEmpty()) useStack = ItemStack();
             }
             player_.rocketBoostTicks = 10 + static_cast<int>(randomFloat() * 6.0f) + static_cast<int>(randomFloat() * 7.0f);
             placeCooldown_ = kRepeatDelay * 2.0;
             playWorldSound("entity.firework_rocket.launch", SoundSource::Ambient, 3.0f, 1.0f);
-            swingArm();
+            swingArm(useOffHand);
             return;
         }
         // GoatHornItem.use: play the horn and wait its seven seconds.
-        const std::string& heldName = inventory_.selectedItem().type().name;
+        const std::string& heldName = useStack.type().name;
         if (heldName == "goat_horn") {
             playWorldSound("item.goat_horn.sound.0", SoundSource::Players, 1.0f, 1.0f);
             placeCooldown_ = 7.0;
-            swingArm();
+            swingArm(useOffHand);
             return;
         }
     }
     // BucketItem.use: an empty bucket scoops up a source of water or lava (or milks a cow), a full one puts its source down: aimed at the air or at a block, in range.
-    if (use && placeCooldown_ <= 0.0 && !remote_ && !usingItem_ && info_.gameType < 2 && !inventory_.selectedItem().isEmpty()) {
-        const std::string& bucketName = inventory_.selectedItem().type().name;
-        if ((bucketName == "bucket" || bucketName == "water_bucket" || bucketName == "lava_bucket") && useBucket(eye, look)) {
+    if (use && placeCooldown_ <= 0.0 && !remote_ && !usingItem_ && info_.gameType < 2 && !useStack.isEmpty()) {
+        const std::string& bucketName = useStack.type().name;
+        if ((bucketName == "bucket" || bucketName == "water_bucket" || bucketName == "lava_bucket") && useBucket(eye, look, useOffHand)) {
             placeCooldown_ = kRepeatDelay;
             return;
         }
@@ -495,11 +523,11 @@ void GameSession::interact(double dt, bool active) {
     // BedBlock.use / ServerPlayer.startSleepInBed: at night a bed sets the respawn and skips to
     // morning (the sleeping pose and the fade are not drawn).
     if (target_ && !remote_ && isBlockNamed(renderer_.level().block(target_->x, target_->y, target_->z), "_bed") &&
-        !(player_.sneaking && !inventory_.selectedItem().isEmpty())) {
+        !(player_.sneaking && !useStack.isEmpty())) {
         const long long t = ((dayTime() % 24000) + 24000) % 24000;
         if (t >= 12542 && t < 23460) {
             beginSleep(target_->x, target_->y, target_->z);
-            swingArm();
+            swingArm(useOffHand);
             placeCooldown_ = kRepeatDelay;
             return;
         }
@@ -519,12 +547,12 @@ void GameSession::interact(double dt, bool active) {
         placeCooldown_ = kRepeatDelay;
         if (remote_ && !useItemRemote()) return;  // (the server answers a lever, a chest ...: only a block put down is shown at once)
         // A lever, button, door, trapdoor or fence gate answers to the right click (sneaking with something in the hand puts the item down instead).
-        if (redstone_ && !(player_.sneaking && !inventory_.selectedItem().isEmpty()) && redstone_->use(target_->x, target_->y, target_->z)) {
-            swingArm();
+        if (redstone_ && !(player_.sneaking && !useStack.isEmpty()) && redstone_->use(target_->x, target_->y, target_->z)) {
+            swingArm(useOffHand);
             return;
         }
         // A note block: right-click cycles its note and plays it.
-        if (!(player_.sneaking && !inventory_.selectedItem().isEmpty())) {
+        if (!(player_.sneaking && !useStack.isEmpty())) {
             const Block clicked = renderer_.level().block(target_->x, target_->y, target_->z);
             if (isBlockNamed(clicked, "note_block")) {
                 const std::string noteStr(registry_->get(clicked, "note"));
@@ -534,7 +562,7 @@ void GameSession::interact(double dt, bool active) {
                 const float pitch = static_cast<float>(std::pow(2.0, (note - 12.0) / 12.0));
                 const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
                 playWorldSound("block.note_block.harp", SoundSource::Blocks, 1.0f, pitch, &where);
-                swingArm();
+                swingArm(useOffHand);
                 return;
             }
             // A jukebox: right-click inserts or ejects a record and plays or stops the music.
@@ -543,13 +571,13 @@ void GameSession::interact(double dt, bool active) {
                 setBlock(target_->x, target_->y, target_->z, registry_->with(clicked, "has_record", hasRecord ? "false" : "true"));
                 const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
                 playWorldSound(hasRecord ? "block.jukebox.stop" : "block.jukebox.play", SoundSource::Blocks, 1.0f, 1.0f, &where);
-                swingArm();
+                swingArm(useOffHand);
                 return;
             }
             // AxeItem strips a log, wood, stem or hyphae: the stripped block keeps its axis and the
             // axe loses a point of durability (not in creative).
             if (!remote_) {
-                const ItemStack& held = inventory_.selectedItem();
+                const ItemStack& held = useStack;
                 const std::string heldName = held.isEmpty() ? std::string() : held.type().name;
                 if (!held.isEmpty() && heldName.size() > 4 && heldName.compare(heldName.size() - 4, 4, "_axe") == 0) {
                     const std::string blockName = registry_->type(clicked).name;
@@ -566,11 +594,11 @@ void GameSession::interact(double dt, bool active) {
                             const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
                             playWorldSound("item.axe.strip", SoundSource::Blocks, 1.0f, 1.0f, &where);
                             if (!creative()) {
-                                ItemStack& axe = inventory_.selectedItem();
+                                ItemStack& axe = useStack;
                                 const int max = axe.maxDamage();
                                 if (max > 0 && ++axe.damage >= max) axe = ItemStack();
                             }
-                            swingArm();
+                            swingArm(useOffHand);
                             return;
                         }
                     }
@@ -578,30 +606,30 @@ void GameSession::interact(double dt, bool active) {
             }
         }
         // A crafting table, chest, furnace ...: its window opens (sneaking with something in the hand puts the item down instead).
-        if (!remote_ && !(player_.sneaking && !inventory_.selectedItem().isEmpty()) && useBlockContainer(target_->x, target_->y, target_->z)) {
-            swingArm();
+        if (!remote_ && !(player_.sneaking && !useStack.isEmpty()) && useBlockContainer(target_->x, target_->y, target_->z)) {
+            swingArm(useOffHand);
             return;
         }
         // SpawnEggItem.useOn: a spawn egg right-clicked on a block spawns its mob on top of that block.
-        if (!inventory_.selectedItem().isEmpty() && mobSim_) {
-            const std::string& egg = inventory_.selectedItem().type().spawnEntityOrDerived();
+        if (!useStack.isEmpty() && mobSim_) {
+            const std::string& egg = useStack.type().spawnEntityOrDerived();
             if (!egg.empty()) {
                 const std::array<double, 3> where = {target_->x + 0.5, static_cast<double>(target_->y) + 1.0, target_->z + 0.5};
                 Mob* mob = mobSim_->spawn(egg, where[0], where[1], where[2], false);
                 if (mob == nullptr) return;  // (no species for it: the egg is not used up)
                 mob->yaw = mob->yawo = static_cast<float>(randomFloat() * 360.0f - 180.0f);
                 playWorldSound("entity." + egg + ".ambient", SoundSource::Neutral, 1.0f, 1.0f, &where);
-                swingArm();
+                swingArm(useOffHand);
                 if (!creative()) {
-                    inventory_.selectedItem().shrink(1);
-                    if (inventory_.selectedItem().isEmpty()) inventory_.selectedItem() = ItemStack();
+                    useStack.shrink(1);
+                    if (useStack.isEmpty()) useStack = ItemStack();
                 }
                 placeCooldown_ = kRepeatDelay;
                 return;
             }
         }
-        if (!inventory_.selectedItem().isEmpty()) {
-            const std::string& heldName = inventory_.selectedItem().type().name;
+        if (!useStack.isEmpty()) {
+            const std::string& heldName = useStack.type().name;
             if ((heldName == "flint_and_steel" || heldName == "fire_charge") && useFireStarter(heldName, *target_)) return;
             if (heldName == "ender_eye" && !remote_) {  // EndPortalFrameBlock / EnderEyeItem: an eye of ender goes into a frame, and a ring of twelve filled frames opens the portal
                 const Block frame = renderer_.level().block(target_->x, target_->y, target_->z);
@@ -609,10 +637,10 @@ void GameSession::interact(double dt, bool active) {
                     setBlock(target_->x, target_->y, target_->z, registry_->with(frame, "eye", "true"));
                     const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
                     playWorldSound("block.end_portal_frame.fill", SoundSource::Blocks, 1.0f, 1.0f, &where);
-                    swingArm();
+                    swingArm(useOffHand);
                     if (!creative()) {
-                        inventory_.selectedItem().shrink(1);
-                        if (inventory_.selectedItem().isEmpty()) inventory_.selectedItem() = ItemStack();
+                        useStack.shrink(1);
+                        if (useStack.isEmpty()) useStack = ItemStack();
                     }
                     tryActivateEndPortal(target_->x, target_->y, target_->z);
                     return;
@@ -620,9 +648,9 @@ void GameSession::interact(double dt, bool active) {
             }
         }
         // SlabBlock.canBeReplaced: a slab put on the open side of a half slab of the same kind makes the double slab.
-        if (!inventory_.selectedItem().isEmpty() && inventory_.selectedItem().type().blockIndex >= 0) {
+        if (!useStack.isEmpty() && useStack.type().blockIndex >= 0) {
             const Block under = renderer_.level().block(target_->x, target_->y, target_->z);
-            const int heldIndex = inventory_.selectedItem().type().blockIndex;
+            const int heldIndex = useStack.type().blockIndex;
             if (registry_->state(under).block == heldIndex && registry_->get(under, "type").size() > 0 && registry_->type(heldIndex).name.size() > 5 &&
                 registry_->type(heldIndex).name.compare(registry_->type(heldIndex).name.size() - 5, 5, "_slab") == 0) {
                 const std::string_view half = registry_->get(under, "type");
@@ -631,10 +659,10 @@ void GameSession::interact(double dt, bool active) {
                     const std::array<double, 3> where = {target_->x + 0.5, target_->y + 0.5, target_->z + 0.5};
                     const BlockType& slab = registry_->type(under);
                     playBlockSound(under, "place", breakOrPlaceMix(slab.soundVolume, slab.soundPitch), SoundSource::Blocks, &where);
-                    swingArm();
+                    swingArm(useOffHand);
                     if (!creative() && !remote_) {  // (on a server the new count comes from it)
-                        inventory_.selectedItem().shrink(1);
-                        if (inventory_.selectedItem().isEmpty()) inventory_.selectedItem() = ItemStack();
+                        useStack.shrink(1);
+                        if (useStack.isEmpty()) useStack = ItemStack();
                     }
                     return;
                 }
@@ -653,7 +681,7 @@ void GameSession::interact(double dt, bool active) {
         // The stack that places a block puts its block down (in the state blockStateForPlacement() chooses) and, outside creative, is used up one at a time.
         // Minecraft.startUseItem tries the main hand and then the offhand, so a stack of blocks held off hand goes down when the main hand holds nothing
         // that can be put there.
-        const auto placeFrom = [&](ItemStack& heldStack) -> bool {
+        const auto placeFrom = [&](ItemStack& heldStack, bool offhand) -> bool {
             const int heldBlock = heldStack.isEmpty() ? -1 : heldStack.type().blockIndex;
             if (heldBlock < 0 || !inWorld || !registry_->state(there).has(kStateReplaceable) || insidePlayer) return false;
             const std::array<double, 3> cursor = {eye[0] + look[0] * target_->distance - target_->x, eye[1] + look[1] * target_->distance - target_->y, eye[2] + look[2] * target_->distance - target_->z};
@@ -687,7 +715,7 @@ void GameSession::interact(double dt, bool active) {
             if (bed) renderer_.setBlock(bedHead[0], bedHead[1], bedHead[2], registry_->with(placed, "part", "head"));  // (before the foot, so it finds it)
             setBlock(place[0], place[1], place[2], placed);
             if (!remote_) connectChest(place[0], place[1], place[2]);  // a chest next to a single chest makes a double one
-            swingArm();
+            swingArm(offhand);
             {  // the place sound of the new block
                 const std::array<double, 3> where = {place[0] + 0.5, place[1] + 0.5, place[2] + 0.5};
                 const BlockType& type = registry_->type(placed);
@@ -699,7 +727,16 @@ void GameSession::interact(double dt, bool active) {
             }
             return true;
         };
-        if (!placeFrom(inventory_.selectedItem())) placeFrom(inventory_.offhand());
+        if (!placeFrom(useStack, useOffHand)) {
+            const bool otherOff = !useOffHand;
+            ItemStack& other = otherOff ? inventory_.offhand() : mainStack;
+            if (!placeFrom(other, otherOff)) {
+                if (!usingItem_ && other.type().consumable && canConsume(other)) {
+                    startUsingItem(otherOff);
+                    placeCooldown_ = kRepeatDelay;
+                }
+            }
+        }
     }
 }
 

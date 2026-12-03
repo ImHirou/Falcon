@@ -336,7 +336,7 @@ private:
     void breakBlockAt(int x, int y, int z, bool survival);
     void digSurvival(double dt, bool fresh);   // MultiPlayerGameMode.startDestroyBlock / continueDestroyBlock; `fresh`: the button went down this frame
     void stopDigging(bool abort = true);  // (on a server an abort is told to it)
-    void swingArm();                      // the hand swings (and on a server the arm swing is told to it)
+    void swingArm(bool offhand = false);  // that hand swings (and on a server the arm swing is told to it)
     bool useItemRemote();                 // right click on a server: the block clicked or the item in the hand
     void syncCreativeSlots();             // creative on a server: what the player took or put in the inventory is told to it
     void damageHeldTool(int amount);
@@ -345,7 +345,7 @@ private:
     void tickBurning();
     void tickMobs();
     // ---- buckets and what the fluids do to each other (game_session_buckets.cpp)
-    bool useBucket(const std::array<double, 3>& eye, const std::array<double, 3>& look);
+    bool useBucket(const std::array<double, 3>& eye, const std::array<double, 3>& look, bool offhand = false);
     void fluidReact(int x, int y, int z);
     void fizzAt(int x, int y, int z);
     void tickFluids();

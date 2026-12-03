@@ -60,8 +60,9 @@ void GameSession::fluidReact(int x, int y, int z) {
 }
 
 // A bucket in use: what the ray from the eyes meets. An empty bucket stops at a source of fluid (and at any block); a full one passes through fluid and stops at a block.
-bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<double, 3>& look) {
-    const std::string name = inventory_.selectedItem().type().name;
+bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<double, 3>& look, bool offhand) {
+    ItemStack& bucketStack = offhand ? inventory_.offhand() : inventory_.selectedItem();
+    const std::string name = bucketStack.type().name;
     const bool empty = name == "bucket";
     const bool lavaBucket = name == "lava_bucket";
     const Level& level = renderer_.level();
@@ -101,7 +102,7 @@ bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<d
     const auto fullItem = [&](bool lava) { return itemRegistry().find(lava ? "lava_bucket" : "water_bucket"); };
     const auto giveBack = [&](Item item) {  // the bucket is used up and what it turned into comes into the hand (or, if more were held, into the inventory)
         if (creative()) return;
-        ItemStack& held = inventory_.selectedItem();
+        ItemStack& held = bucketStack;
         if (held.count <= 1) {
             held = ItemStack(item, 1);
         } else {
@@ -119,14 +120,14 @@ bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<d
             setBlock(hit[0], hit[1], hit[2], Block::Air);
             giveBack(*filled);
             playWorldSound(lava ? "item.bucket.fill_lava" : "item.bucket.fill", SoundSource::Blocks, 1.0f, 1.0f, &where);
-            swingArm();
+            swingArm(offhand);
             return true;
         }
         if (registry_->get(target, "waterlogged") == "true") {  // a waterlogged block gives up its water
             setBlock(hit[0], hit[1], hit[2], registry_->with(target, "waterlogged", "false"));
             if (const auto filled = fullItem(false)) giveBack(*filled);
             playWorldSound("item.bucket.fill", SoundSource::Blocks, 1.0f, 1.0f, &where);
-            swingArm();
+            swingArm(offhand);
             return true;
         }
         // a cow gives milk to an empty bucket (Cow.mobInteract)
@@ -136,7 +137,7 @@ bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<d
                 if (const auto milk = itemRegistry().find("milk_bucket")) {
                     giveBack(*milk);
                     playWorldSound("entity.cow.milk", SoundSource::Neutral, 1.0f, 1.0f, &where);
-                    swingArm();
+                    swingArm(offhand);
                     return true;
                 }
             }
@@ -159,7 +160,7 @@ bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<d
     if (!lavaBucket && dimension_ == 1) {  // the heat of the Nether: the water boils away, and the bucket is empty
         giveBack(*bucket);
         playWorldSound("block.fire.extinguish", SoundSource::Blocks, 0.5f, 2.6f + (randomFloat() - randomFloat()) * 0.8f, &at);
-        swingArm();
+        swingArm(offhand);
         return true;
     }
     if (replaceable && !registry_->isAir(atPut)) breakBlockAt(put[0], put[1], put[2], !creative());  // (a plant washed away drops what it gives)
@@ -171,7 +172,7 @@ bool GameSession::useBucket(const std::array<double, 3>& eye, const std::array<d
     }
     giveBack(*bucket);
     playWorldSound(lavaBucket ? "item.bucket.empty_lava" : "item.bucket.empty", SoundSource::Blocks, 1.0f, 1.0f, &at);
-    swingArm();
+    swingArm(offhand);
     return true;
 }
 
