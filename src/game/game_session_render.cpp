@@ -48,7 +48,7 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
     const auto envFog = renderer_.envFog();
     const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
     for (const Mob& m : mobSim_->mobs()) {
-        if (m.dead() || !MobRenderer::supports(m.species->id)) continue;
+        if ((m.dead() && m.deathTime >= 20) || !MobRenderer::supports(m.species->id)) continue;  // (the death fall is drawn for its second)
         const int cx = chunkOf(static_cast<int>(std::floor(m.x)));
         const int cz = chunkOf(static_cast<int>(std::floor(m.z)));
         if (!renderer_.isChunkVisible(cx, cz)) continue;
