@@ -743,8 +743,8 @@ void GameSession::update(double dt, bool active, int framebufferWidth, int frame
             };
             if (services_.options.lodsEnabled) {
                 const LodStats lod = renderer_.lodStats();
-                benchmark_.finalStats += format("; LODs: %d tiles drawn of %d (%d building), %ld triangles, %d levels, %.1f MB", lod.tilesDrawn, lod.tilesLoaded, lod.tilesBuilding,
-                                                lod.trianglesDrawn, lod.levels, lod.megabytes);
+                benchmark_.finalStats += format("; LODs: %d tiles drawn of %d (%d building), %ld triangles, %d levels, %.1f MB, %.2f ms a job, %.2f ms update, %d workers",
+                                                lod.tilesDrawn, lod.tilesLoaded, lod.tilesBuilding, lod.trianglesDrawn, lod.levels, lod.megabytes, lod.jobMs, lod.updateMs, lod.workers);
             }
             benchmark_.workerStats = stage("terrain", s.terrainTime) + "; " + stage("decorate", s.decorateTime) + "; " + stage("light", s.lightTime) + "; " + stage("mesh", s.meshTime) + "; " +
                                      stage("pack", s.packTime);

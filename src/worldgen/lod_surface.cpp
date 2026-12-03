@@ -107,11 +107,23 @@ std::uint32_t hashPlace(int x, int z) {
 
 }  // namespace
 
-LodColumn LodSurface::paint(int x, int z, int floor, bool varied) const {
+BiomeId LodSurface::BiomeCache::at(const OverworldGenerator& generator, int x, int y, int z, int stride) {
+    // (The key is the coarse place: the whole biome noise cell the game samples is four blocks.)
+    const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x / stride)) << 42) ^
+                              (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y >> 2)) << 21) ^
+                              static_cast<std::uint32_t>(z / stride);
+    const auto it = values.find(key);
+    if (it != values.end()) return it->second;
+    const BiomeId biome = generator.biomeAt(x, y, z);
+    values.emplace(key, biome);
+    return biome;
+}
+
+LodColumn LodSurface::paint(int x, int z, int floor, bool varied, BiomeCache* biomes, int biomeStride) const {
     LodColumn out;
     out.floor = static_cast<std::int16_t>(floor);
     out.ground = LodGround::Water;
-    const BiomeId biome = generator_->biomeAt(x, floor, z);
+    const BiomeId biome = biomes != nullptr ? biomes->at(*generator_, x, floor, z, biomeStride) : generator_->biomeAt(x, floor, z);
     const Look& look = looks_[biome < looks_.size() ? biome : 0];
 
     if (floor < kSeaLevel) {  // under the sea: the top is the water, with a subtle depth gradient
@@ -283,6 +295,47 @@ void LodSurface::gridRows(int originX, int originZ, int cell, int cells, LodMode
                 floors[at(gi, gj)] = generator_->surfaceHeightNear(xOf(gi), zOf(gj), static_cast<int>(std::lround(guess)));
             }
         }
+    } else if (mode == LodMode::Approximate) {
+        // The far end: the preliminary surface on a four-column grid, interpolated between. It is a
+        // shape for the horizon, not the ground (the near and middle read real heights), and it costs
+        // a sixteenth of Preliminary's height work; the paint below still gives every column its biome.
+        std::vector<int> nodes;
+        for (int g = 0; g < side; g += 4) nodes.push_back(g);
+        if (nodes.back() != side - 1) nodes.push_back(side - 1);
+        const auto n = static_cast<int>(nodes.size());
+        std::vector<int> segment(static_cast<std::size_t>(side));
+        std::vector<float> along(static_cast<std::size_t>(side));
+        for (int g = 0, s = 0; g < side; ++g) {
+            while (s + 2 < n && nodes[static_cast<std::size_t>(s + 1)] <= g) ++s;
+            segment[static_cast<std::size_t>(g)] = s;
+            along[static_cast<std::size_t>(g)] = static_cast<float>(g - nodes[static_cast<std::size_t>(s)]) /
+                                                 static_cast<float>(nodes[static_cast<std::size_t>(s + 1)] - nodes[static_cast<std::size_t>(s)]);
+        }
+        std::vector<std::vector<float>> nodeRow(static_cast<std::size_t>(n));
+        const auto nodesAt = [&](int b) -> const std::vector<float>& {
+            std::vector<float>& row = nodeRow[static_cast<std::size_t>(b)];
+            if (row.empty()) {
+                row.resize(static_cast<std::size_t>(n));
+                for (int a = 0; a < n; ++a) {
+                    row[static_cast<std::size_t>(a)] = static_cast<float>(
+                        generator_->preliminarySurfaceAt(xOf(nodes[static_cast<std::size_t>(a)]), zOf(nodes[static_cast<std::size_t>(b)])));
+                }
+            }
+            return row;
+        };
+        for (int gj = g0; gj <= g1; ++gj) {
+            const int sj = segment[static_cast<std::size_t>(gj)];
+            const float fj = along[static_cast<std::size_t>(gj)];
+            const std::vector<float>& lowRow = nodesAt(sj);
+            const std::vector<float>& highRow = nodesAt(sj + 1);
+            for (int gi = 0; gi < side; ++gi) {
+                const int si = segment[static_cast<std::size_t>(gi)];
+                const float fi = along[static_cast<std::size_t>(gi)];
+                const float low = lowRow[static_cast<std::size_t>(si)] * (1.0f - fi) + lowRow[static_cast<std::size_t>(si + 1)] * fi;
+                const float high = highRow[static_cast<std::size_t>(si)] * (1.0f - fi) + highRow[static_cast<std::size_t>(si + 1)] * fi;
+                floors[at(gi, gj)] = static_cast<int>(std::lround(low * (1.0f - fj) + high * fj));
+            }
+        }
     } else {
         for (int gj = g0; gj <= g1; ++gj) {
             for (int gi = 0; gi < side; ++gi) floors[at(gi, gj)] = generator_->preliminarySurfaceAt(xOf(gi), zOf(gj));
@@ -330,8 +383,13 @@ void LodSurface::gridRows(int originX, int originZ, int cell, int cells, LodMode
             }
         }
     }
+    // Near the chunks the biome is needed for almost every block; further out the same biome covers a
+    // wider stretch, and a coarse lookup loses nothing at that distance (two cells in the middle,
+    // four at the far end).
+    const int biomeStride = cell <= 2 ? 1 : (cell <= 8 ? cell * 2 : cell * 4);
+    BiomeCache biomes;
     for (int gj = g0; gj <= g1; ++gj) {
-        for (int gi = 0; gi < side; ++gi) out.columns[at(gi, gj)] = paint(xOf(gi), zOf(gj), floors[at(gi, gj)], true);
+        for (int gi = 0; gi < side; ++gi) out.columns[at(gi, gj)] = paint(xOf(gi), zOf(gj), floors[at(gi, gj)], true, &biomes, biomeStride);
     }
 }
 

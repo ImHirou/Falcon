@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace falcon::worldgen {
@@ -50,6 +51,7 @@ struct LodColumn {
 // How a grid of columns gets its heights.
 enum class LodMode : std::uint8_t {
     Preliminary,  // the preliminary surface everywhere: the cheapest, smooth terrain
+    Approximate,  // the preliminary surface on a sparse grid, interpolated: the far end, a sixteenth of Preliminary's height work
     Residual,     // the preliminary surface, corrected by the real height on a sparse grid (mountains keep their height for a fraction of the cost)
     Direct,       // the real height of every column, probed one column at a time (about 200 microseconds each)
     Chunk,        // the real height of every column, from the density of whole chunks (about 16 microseconds a column when the cells are blocks: the nearest, finest ones)
@@ -93,7 +95,14 @@ private:
         std::uint8_t leafR = 0, leafG = 0, leafB = 0;  // oak, acacia, jungle and dark oak leaves: the biome's foliage tint (not its grass tint)
         bool frozen = false;                        // its water is ice
     };
-    [[nodiscard]] LodColumn paint(int x, int z, int floor, bool varied) const;  // the colour and the sea of a column whose ground is at `floor`; `varied`: trees and shades
+    // The biome of a column is a 3D noise lookup; many columns of a tile share its four-block cell,
+    // and the far cells cover a wider stretch, so the paint caches it per coarse place.
+    struct BiomeCache {
+        std::unordered_map<std::uint64_t, BiomeId> values;
+        [[nodiscard]] BiomeId at(const OverworldGenerator& generator, int x, int y, int z, int stride);
+    };
+    // The colour and the sea of a column whose ground is at `floor`; `varied`: trees and shades.
+    [[nodiscard]] LodColumn paint(int x, int z, int floor, bool varied, BiomeCache* biomes = nullptr, int biomeStride = 1) const;
     std::shared_ptr<const OverworldGenerator> generator_;
     std::vector<Look> looks_;  // by biome id
     std::vector<LodTrees> trees_;

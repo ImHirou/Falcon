@@ -1,6 +1,6 @@
 // How fast chunks are made, and a hash of what is made: for speeding up terrain generation without changing a single block.
 //
-//   falcon_bench_chunks [--size N] [--threads T] [--seed S] [--light] [--no-caves] [--no-decorate] [--sample gen|light <file>]
+//   falcon_bench_chunks [--size N] [--threads T] [--seed S] [--light] [--no-caves] [--no-decorate] [--lod-bench] [--sample gen|light <file>]
 //
 // Makes the N x N chunks round the spawn of the seed the way the game's workers do (terrain, the caves and ores, the decoration), on T threads, then (with --light) the light of
 // the ones that have all their neighbours. Prints the time per chunk and a hash of every block, biome and light value: the hash is the same for any T and must stay the same
@@ -11,13 +11,16 @@
 #include "falcon/world/chunk.hpp"
 #include "falcon/world/decoration.hpp"
 #include "falcon/world/light.hpp"
+#include "falcon/render/lod_renderer.hpp"
 #include "falcon/worldgen/lod_surface.hpp"
 #include "falcon/worldgen/noise_router.hpp"
 #include "falcon/worldgen/overworld_generator.hpp"
 #include "falcon/worldgen/underground.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -102,7 +105,7 @@ int main(int argc, char** argv) {
             sampleFile = argv[++i];
         }
         else {
-            std::fputs("usage: falcon_bench_chunks [--size N] [--threads T] [--seed S] [--light] [--no-caves] [--no-decorate] [--sample gen|light <file>]\n", stderr);
+            std::fputs("usage: falcon_bench_chunks [--size N] [--threads T] [--seed S] [--light] [--no-caves] [--no-decorate] [--lod-bench] [--sample gen|light <file>]\n", stderr);
             return 2;
         }
     }
@@ -204,7 +207,8 @@ int main(int argc, char** argv) {
         }
         for (const int cell : {8, 2, 1}) {
             const int cells = (span - cell / 2) / cell - 1;  // the whole square
-            for (const falcon::worldgen::LodMode mode : {falcon::worldgen::LodMode::Preliminary, falcon::worldgen::LodMode::Residual, falcon::worldgen::LodMode::Direct, falcon::worldgen::LodMode::Chunk}) {
+            for (const falcon::worldgen::LodMode mode : {falcon::worldgen::LodMode::Preliminary, falcon::worldgen::LodMode::Approximate, falcon::worldgen::LodMode::Residual,
+                                                          falcon::worldgen::LodMode::Direct, falcon::worldgen::LodMode::Chunk}) {
                 const auto t = Clock::now();
                 const falcon::worldgen::LodGrid grid = lod.grid((cx0 - radius) * 16, (cz0 - radius) * 16, cell, cells, mode);
                 const double ms = millisSince(t);
@@ -224,9 +228,61 @@ int main(int argc, char** argv) {
                     }
                 }
                 std::printf("grid, cell %2d, %-11s: %7.1f ms for %ld columns (%.1f microseconds each), mean error %.2f blocks, within 4 blocks %.0f%%, land drowned %.1f%% of %ld\n", cell,
-                            mode == falcon::worldgen::LodMode::Preliminary ? "preliminary" : mode == falcon::worldgen::LodMode::Residual ? "residual" : mode == falcon::worldgen::LodMode::Direct ? "direct" : "chunk", ms,
+                            mode == falcon::worldgen::LodMode::Preliminary ? "preliminary" : mode == falcon::worldgen::LodMode::Approximate ? "approximate" :
+                            mode == falcon::worldgen::LodMode::Residual ? "residual" : mode == falcon::worldgen::LodMode::Direct ? "direct" : "chunk", ms,
                             static_cast<long>(grid.columns.size()), ms * 1000.0 / static_cast<double>(grid.columns.size()), absolute / static_cast<double>(total),
                             100.0 * static_cast<double>(within4) / static_cast<double>(total), 100.0 * static_cast<double>(landLost) / static_cast<double>(std::max(1L, land)), land);
+            }
+        }
+
+        // Whole LOD tiles, the way the renderer makes them: a 32 x 32-cell grid (plus its ring) and
+        // the mesh built from it. Each zone uses the source the renderer gives it: the near circle the
+        // exact Direct heights, the middle the sparse Residual ones, the far end the Preliminary
+        // surface. 512, 1024, 2048 and 4096 tiles, on the requested number of threads.
+        struct LodTileBench {
+            const char* name;
+            int cell;
+            falcon::worldgen::LodMode mode;
+        };
+        const LodTileBench kinds[] = {
+            {"near   cell  1 direct     ", 1, falcon::worldgen::LodMode::Direct},
+            {"middle cell  8 residual   ", 8, falcon::worldgen::LodMode::Residual},
+            {"far    cell 32 approximate", 32, falcon::worldgen::LodMode::Approximate},
+        };
+        const int counts[] = {512, 1024, 2048, 4096};
+        const unsigned lodThreads = std::max(1u, threads);
+        const falcon::LodTextures layers{};  // (the mesher only needs the layer ids; this bench never draws)
+        std::printf("LOD tiles (seedgen + mesh, 32 x 32 cells) on %u thread%s:\n", lodThreads, lodThreads == 1 ? "" : "s");
+        for (const LodTileBench& kind : kinds) {
+            for (const int count : counts) {
+                const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
+                const int tileBlocks = falcon::LodRenderer::kCells * kind.cell;
+                const int baseX = static_cast<int>(std::floor(where.x / tileBlocks)) * tileBlocks - (side / 2) * tileBlocks;
+                const int baseZ = static_cast<int>(std::floor(where.z / tileBlocks)) * tileBlocks - (side / 2) * tileBlocks;
+                std::atomic<int> next{0};
+                std::atomic<long long> checksum{0};
+                const auto started = Clock::now();
+                std::vector<std::thread> workers;
+                workers.reserve(lodThreads);
+                for (unsigned t = 0; t < lodThreads; ++t) {
+                    workers.emplace_back([&] {
+                        for (;;) {
+                            const int index = next.fetch_add(1);
+                            if (index >= count) return;
+                            const int tx = index % side, tz = index / side;
+                            const falcon::worldgen::LodGrid grid =
+                                lod.grid(baseX + tx * tileBlocks, baseZ + tz * tileBlocks, kind.cell, falcon::LodRenderer::kCells, kind.mode);
+                            float low = 0.0f, high = 0.0f;
+                            const auto vertices = falcon::LodRenderer::buildColumns(grid, kind.cell, layers, low, high);
+                            checksum.fetch_add(static_cast<long long>(vertices.size()) + static_cast<long long>(grid.columns.size()) +
+                                               static_cast<long long>(low + high));
+                        }
+                    });
+                }
+                for (std::thread& worker : workers) worker.join();
+                const double ms = millisSince(started);
+                std::printf("%s, %4d tiles: %8.1f ms (%6.0f us a tile, %7ld columns, checksum %lld)\n", kind.name, count, ms,
+                            ms * 1000.0 / static_cast<double>(count), static_cast<long>(static_cast<long long>(count) * 35 * 35), checksum.load());
             }
         }
         return 0;

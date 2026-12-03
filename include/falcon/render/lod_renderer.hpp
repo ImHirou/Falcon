@@ -8,8 +8,9 @@
 //
 // The world is cut into tiles of 32 x 32 cells. A tile of level L has cells of cmin * 2^L blocks, so the tiles of the next level are twice as wide, and which level a place gets
 // is decided by a quadtree: a tile is split into its four halves while its cells would look too coarse from the camera (a cell of more than k times its distance), so the
-// detail falls off smoothly out to the LOD radius. Tiles are made by the world's worker threads (after the chunks, the coarse ones first so that the horizon fills in
-// quickly), kept while they might be needed again, and drawn in a pass of their own: its own near and far plane, so that the depth buffer stays precise to 130 000 blocks,
+// detail falls off smoothly out to the LOD radius. Tiles are made by the world's worker threads in three circles: a coarse stand-in fills the gap at once, then the
+// near circle is made from the exact heights, the middle from a sparse corrected surface and the far end from the interpolated preliminary surface; kept while they
+// might be needed again, and drawn in a pass of their own: its own near and far plane, so that the depth buffer stays precise to 130 000 blocks,
 // and then the depth is cleared and the real chunks are drawn over it.
 
 #include "falcon/gfx/gl.hpp"
@@ -146,6 +147,7 @@ private:
     struct Result {
         TileKey key;
         int epoch;
+        float priority = 0.0f;  // the job's priority, kept so the uploads go nearest-first too
         std::vector<Vertex> vertices;
         float minY, maxY;
         bool dropped = false;  // not made: the camera had moved away from the tile before a worker got to it (the tile is forgotten, and asked for again if it is wanted again)
@@ -161,9 +163,8 @@ private:
         std::atomic<long> jobCount{0};
     };
     struct Detail {
-        int cellMin;        // the finest cell, in blocks
-        float k;            // a cell may be at most k times its distance
-        int chunkMax;       // cells up to this size read the real height of every column from whole chunks' density (the dearest); coarser ones probe the real height of each column
+        int cellMin;  // the finest cell, in blocks
+        float k;      // a cell may be at most k times its distance
     };
     struct Wanted {
         TileKey key;
@@ -175,7 +176,11 @@ private:
     [[nodiscard]] double tileSize(int level) const { return static_cast<double>(kCells) * cellOf(level); }
     void select(double camX, double camZ, double nearBlocks, double maxBlocks);
     void split(const TileKey& key, double camX, double camZ, double nearBlocks, double maxBlocks);
-    void request(const TileKey& key, double priority);
+    // The zones: the near circle is drawn from the exact heights, the middle from the sparse corrected
+    // surface, and the far end from the preliminary surface, so the horizon is there almost at once.
+    [[nodiscard]] int zoneOf(double distance) const { return distance <= hotBlocks_ ? 0 : (distance <= mediumBlocks_ ? 1 : 2); }
+    [[nodiscard]] worldgen::LodMode modeFor(double distance) const;
+    void request(const TileKey& key, double priority, worldgen::LodMode mode);
     void upload(Result&& result);
     void evict();
     void releaseAll();
@@ -187,8 +192,9 @@ private:
     PriorityPool& pool_;
     std::shared_ptr<Shared> shared_;
     LodSettings settings_;
-    Detail detail_{2, 1.0f / 100.0f, 2};
+    Detail detail_{2, 1.0f / 100.0f};
     int topLevel_ = 0;
+    double hotBlocks_ = 0.0, mediumBlocks_ = 0.0;  // the zone edges, from the camera (blocks)
     std::uint64_t frame_ = 0;
 
     BlockModels& models_;

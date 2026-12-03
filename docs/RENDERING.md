@@ -86,13 +86,13 @@ light map, which is what makes them look like the world and not like a map): eve
 face carries the picture of its block. Only the surface is ever made: no caves, no underground, no chunk (see below). Video Settings > LODs: a checkbox (on or off), **LOD Distance** (a slider, 64 to 8192 chunks, every doubling the same width) and **LOD View Strength** (Low,
 Medium or Full Detail). The three are saved as lodsEnabled, lodChunkRadius and lodDetail, and the presets set them (Fast: off; Fancy: 128 chunks, Medium; Fabulous!: 256, Full).
 
-* **Where the heights come from: no chunk is generated for a LOD.** *Chunk* mode (the cells next to the loaded chunks, 1 or 2 blocks wide) reads the generator's own final density of whole
-  chunks and takes the top solid block of each column (OverworldGenerator::surfaceHeights): 16 microseconds a column, and the chunk's own ground (mean error 0.26 blocks against the real
-  chunks, 100% within 4). Further out the real height of every column is probed one column at a time (*Direct*, OverworldGenerator::surfaceHeightNear: the full search on every 4th
-  column, every other column searched from the interpolation of those corrected by the two columns just made, so a probe is usually two or three density evaluations: 77 to 113
-  microseconds a column, mean error 0.75 to 0.82 blocks, 98% within 4). The *preliminary surface* (the game's aquifer surface level) is NOT used for the picture any more: it is
-  quantised to 8 blocks and has no jagged detail (mean error 8.5 blocks, 44% within 4), which drowned low land (a peninsula showed only its highest tip). Every detail level, Low
-  included, reads real heights. The colour is the biome's (grass tint from its climate, sand, snow where it is cold at that height, rock above the trees, the water's own colour and depth), with a few
+* **Where the heights come from: no chunk is generated for a LOD.** The **near circle** (a little past the loaded chunks) reads the exact height of every column (*Direct*,
+  OverworldGenerator::surfaceHeightNear: the real search on every 4th column, the others from the interpolation corrected by the column just made): 15-16 microseconds a column at
+  1-block cells, mean error 0.8 blocks, 98% within 4. The **middle** is *Residual*: the preliminary surface plus the real height difference on every 4th column, interpolated (6-7 microseconds a column, mean error 1.7-2.8 blocks, 89-92%
+  within 4, land drowned 0.0-0.6%). The **far end** is *Approximate*: the preliminary surface on a 4-column grid, interpolated (1.2-1.7 microseconds a column, mean error 8-11
+  blocks): a shape for the horizon, not the ground. The colour's biome lookup is cached per coarse place (one cell near, two in the middle, four far) because a biome is 2.5
+  microseconds and many columns share one. The old *Chunk* mode (whole chunks, 16 microseconds a column, mean error 0.4) stays in `falcon_bench_chunks` to compare, but the renderer
+  no longer uses it. The colour is the biome's (grass tint from its climate, sand, snow where it is cold at that height, rock above the trees, the water's own colour and depth), with a few
   percent of lightness varying from cell to cell. Trees generate in natural clusters forming rounded 5x5 crowns that merge into continuous forest canopies (rather than noisy isolated 1-block spikes).
 * **No cracks.** Quads of different sizes meet along T-junctions, and the rounding of their edges left pinholes through which the sky showed. Every vertex says which corner of its quad it is (Vertex::face, from bit 3) and the vertex shader grows the quad by a sub-pixel margin (`min(0.04, 0.005 + 0.00002 * dist)`) in its own plane without distorting mountain silhouettes.
 * **Ambient occlusion & cliff shading.** The vertex shader darkens the base of cliff walls (corners 0 and 3) by an ambient occlusion factor (0.82), producing smooth vertical shading and depth in mountain valleys like Distant Horizons.
@@ -131,24 +131,27 @@ Medium or Full Detail). The three are saved as lodsEnabled, lodChunkRadius and l
 * **Which cells where.** Tiles are 32 x 32 cells. A quadtree splits a tile while its cell would be more than k times its distance wide: Low Detail k = 1/40 (cells from 8 blocks), Medium
   k = 1/100 (from 2), Full k = 1/200 (from 1: the cells next to the chunks are blocks). So the cells double in width each time the distance doubles, and a radius of 8192 chunks is
   nine levels of detail and a few hundred tiles (23 MB at Low).
-* **Making them.** The world's worker pool makes the tiles after the chunks (a coarse stand-in first so that the horizon fills in at once, then the tile itself, nearest first), a finished
-  tile is meshed there (a run of cells with the same top and colour is one quad: a calm sea is a few quads) and put on the GPU by the main thread within a time budget. Tiles are kept
-  while they might be wanted again, within a budget of vertices. While tiles are missing, every core but one of them makes tiles (lodWorkerCount).
-* **A tile is made by all the cores at once.** A tile of 32 x 32 probed columns costs about 40 ms: a tenth of a second of the horizon, per tile, on one thread, and the player is looking at
+* **Making them, nearest first.** The world's worker pool makes the tiles in three circles: the near one (exact heights), the middle (*Residual*) and the far end (*Approximate*).
+  Every wanted tile first gets a coarse stand-in three levels up (*Approximate* too) so the horizon is covered at once; then the tile itself. The queue orders the near stand-in, the
+  near tile, the middle stand-in, the middle tile, the far stand-in, the far tile; a finished tile is meshed there (a run of cells with the same top and colour is one quad: a calm
+  sea is a few quads) and put on the GPU by the main thread within a budget, **nearest-first** (the results carry their priority), so the hot circle is what is on the GPU. Tiles
+  are kept while they might be wanted again, within a budget of vertices. While tiles are missing, every core but one of them makes tiles (lodWorkerCount).
+* **A tile is made by all the cores at once.** A near tile of 32 x 32 exact columns costs about 28 ms of CPU (18 ms of *Direct* heights and the rest the mesh): the player is looking at
   the horizon while it is made. So a tile is cut into up to eight bands of rows, each given to a different worker (LodSurface::gridRows writes one band into the tile's grid), and the last
   band to finish meshes it (LodRenderer::request). The bands share nothing but the grid they write their own rows into (no lock in the work), and no row's height depends on another row
   (a column's guess is the height nodes' interpolation plus the correction made by the column before it in the same row), so a tile is the same tile whichever way it is split, whichever
-  worker makes which band, and however many bands there are: a tile remade after the settings change does not move. Measured on 12 logical processors, one Direct tile, four tiles of the
-  same kind: 41 ms on one thread, 15 ms on four (2.8 x), 9.5 ms on twelve (4.3 x), with every column identical to the one-thread build (0 of 9800 columns differed). A tile of the finest
-  cells reads whole chunks, which two bands would read twice, so those are made by one job.
+  worker makes which band, and however many bands there are: a tile remade after the settings change does not move. In game one band job takes about 4 ms (11 LOD workers); the three
+  circles make the far end cheap enough that the horizon is there almost at once. (The near, middle and far modes are all banded; the old whole-chunk mode's one-job rule is gone.)
 * **Drawing.** A pass of its own between the sky and the chunks, with its own near and far plane (so the depth buffer stays precise to 130 000 blocks); then the depth is cleared and the chunks
   are drawn over it. The haze (fog) is stretched to the far end of the LODs while they are on. 12 bytes a vertex, all the tiles in a few big buffers (a buffer a tile would be thousands of
   allocations), one draw a tile, tiles outside the view skipped. Shaders: the lod program (src/vulkan/shaders/lod.vert and lod.frag are its Vulkan twins). Only worlds this client generates
   itself have LODs (not a server's).
 
-Measured (hidden window, a 20 second flight at render distance 12, LODs 256 chunks, 12 logical processors): the GPU time of the frame does not change; the frame thread takes 0.25 ms more at Low
-Detail, 0.4 more at Medium, 0.8 at Full (897 tiles, 72 MB at Medium). OpenGL and Vulkan draw the same picture (RMS 0.23 of 255). The tests: falcon_lod_tests (the mesher),
-falcon_worldgen_chunk_tests (the heights against real chunks); falcon_bench_chunks --lod-bench prints the cost and the error of each way of getting a height.
+Measured (hidden, 10 threads, `falcon_bench_chunks --lod-bench --threads 10`, tiles of 32 x 32 cells, seedgen + mesh): the **near** *Direct* 512/1024/2048/4096 = 1.6 / 2.8 / 5.5 /
+10.8 s; the **middle** *Residual* 0.73 / 1.44 / 2.85 / 5.69 s; the **far** *Approximate* 0.13 / 0.26 / 0.52 / 1.04 s. In the game (`--bench 8`, LODs 256, render distance 8, 12
+logical processors): 754 tiles loaded (4 building), 198 drawn, 5 levels, 66.6 MB, 4.0 ms a worker job, 0.4 ms of main-thread update. OpenGL and Vulkan draw the same picture (RMS 0.23
+of 255). The tests: falcon_lod_tests (the mesher), falcon_worldgen_chunk_tests (the heights against real chunks); `falcon_bench_chunks --lod-bench --threads N` prints the cost and
+the error of each way of getting a height, and the per-zone cost of 512 / 1024 / 2048 / 4096 tiles and their meshes.
 
 ## Video Settings > Developer
 

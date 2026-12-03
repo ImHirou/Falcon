@@ -129,6 +129,7 @@ struct TileBuild {
     int cell = 0;
     int originX = 0, originZ = 0;
     double size = 0.0, askedFrom = 0.0, centreX = 0.0, centreZ = 0.0;
+    float priority = 0.0f;
     worldgen::LodGrid grid;
     std::atomic<int> bandsLeft{0};
 };
@@ -260,10 +261,19 @@ LodRenderer::Detail LodRenderer::detailOf(int detail) {
     switch (detail) {
         // The five types of Distant Horizons: a cell of 1, 2, 4, 8 or 16 blocks (a block, two blocks, four blocks, half a chunk, a whole chunk), the finest next to the loaded chunks
         // and the next one for every doubling of the distance (a cell at most k times as far as it is wide). Past the fifth the cells keep doubling, only so that a far radius is
-        // reachable. Low starts at 8 blocks (types 4 and 5) and never reads a real chunk (but it does read the real height of every column).
-        case kLodDetailLow: return {8, 1.0f / 40.0f, 0};
-        default: return {1, detail == kLodDetailFull ? 1.0f / 200.0f : 1.0f / 100.0f, 2};
+        // reachable. Low starts at 8 blocks (types 4 and 5).
+        case kLodDetailLow: return {8, 1.0f / 40.0f};
+        default: return {1, detail == kLodDetailFull ? 1.0f / 200.0f : 1.0f / 100.0f};
     }
+}
+
+worldgen::LodMode LodRenderer::modeFor(double distance) const {
+    // The near circle gets the exact surface (the density gallop from a guess), the middle a sparse
+    // 4-column exact grid with the difference interpolated, and the far end the preliminary surface
+    // alone: about 2-4 microseconds a column, so the horizon exists as soon as it is asked for.
+    if (distance <= hotBlocks_) return worldgen::LodMode::Direct;
+    if (distance <= mediumBlocks_) return worldgen::LodMode::Residual;
+    return worldgen::LodMode::Approximate;
 }
 
 std::pair<float, float> LodRenderer::fogRange(int radiusChunks, int nearChunks) {
@@ -531,7 +541,7 @@ std::vector<LodRenderer::Vertex> LodRenderer::buildColumns(const worldgen::LodGr
     return out;
 }
 
-void LodRenderer::request(const TileKey& key, double priority) {
+void LodRenderer::request(const TileKey& key, double priority, worldgen::LodMode mode) {
     if (tiles_.count(key) != 0) return;
     Tile tile;
     tile.lastUsed = frame_;
@@ -541,9 +551,6 @@ void LodRenderer::request(const TileKey& key, double priority) {
     const double size = tileSize(key.level);
     const int originX = static_cast<int>(std::llround(static_cast<double>(key.tx) * size));
     const int originZ = static_cast<int>(std::llround(static_cast<double>(key.tz) * size));
-    // Every cell reads the real height (never the preliminary surface, which is only good to eight blocks and loses low land to the sea): whole chunks for the finest cells, a probe
-    // for each column of the others.
-    const worldgen::LodMode mode = cell <= detail_.chunkMax ? worldgen::LodMode::Chunk : worldgen::LodMode::Direct;
     auto build = std::make_shared<TileBuild>();
     build->level = key.level;
     build->tx = key.tx;
@@ -556,6 +563,7 @@ void LodRenderer::request(const TileKey& key, double priority) {
     build->centreX = static_cast<double>(originX) + size * 0.5;
     build->centreZ = static_cast<double>(originZ) + size * 0.5;
     build->askedFrom = std::hypot(build->centreX - shared_->camX.load(), build->centreZ - shared_->camZ.load());
+    build->priority = static_cast<float>(priority);
     const int side = kCells + 3;
     build->grid.side = side;
     build->grid.columns.resize(static_cast<std::size_t>(side) * static_cast<std::size_t>(side));
@@ -577,6 +585,7 @@ void LodRenderer::request(const TileKey& key, double priority) {
             Result r;
             r.key = TileKey{build->level, build->tx, build->tz};
             r.epoch = build->epoch;
+            r.priority = build->priority;
             // The queue holds tiles that were wanted when the player was somewhere else (flying fast, or turning): one that is now a good way further off than it was is left out, so the tiles
             // that are wanted now do not wait behind it. It is asked for again if the player comes back.
             if (live && std::hypot(build->centreX - shared->camX.load(), build->centreZ - shared->camZ.load()) > build->askedFrom + 160.0 + build->size) {
@@ -690,6 +699,11 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
     }
     const double nearBlocks = static_cast<double>(nearChunks) * 16.0;
     const double maxBlocks = static_cast<double>(settings_.radiusChunks) * 16.0;
+    // Three circles: the exact near one (a little past the real chunks), the corrected middle one
+    // (to 45% of the radius) and the rest, which is preliminary and therefore almost free.
+    const double zoneSpan = std::max(1.0, maxBlocks - nearBlocks);
+    hotBlocks_ = nearBlocks + std::clamp(zoneSpan * 0.12, 128.0, 768.0);
+    mediumBlocks_ = nearBlocks + zoneSpan * 0.45;
     shared_->camX = camX;
     shared_->camZ = camZ;
     select(camX, camZ, nearBlocks, maxBlocks);
@@ -706,15 +720,20 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
             continue;
         }
         if (shared_->building.load() >= kMaxBuilding) break;
+        // The zones order the queue: near stand-in, near tile, middle stand-in, middle tile, far.
+        const int zone = zoneOf(w.distance);
+        const double zoneBase = zone == 0 ? 0.0 : (zone == 1 ? 2.0e7 : 4.0e7);
         const int standInLevel = std::min(w.key.level + 3, topLevel_);
         if (standInLevel > w.key.level) {
             const int shift = standInLevel - w.key.level;
             const TileKey standIn{standInLevel, w.key.tx >> shift, w.key.tz >> shift};
             auto s = tiles_.find(standIn);
-            if (s == tiles_.end()) request(standIn, 1.0e7 + w.distance / 8.0);
+            // A coarse stand-in is only there to fill the gap for a moment: the interpolated preliminary
+            // surface is the cheapest thing that looks like the place, and it is ready at once.
+            if (s == tiles_.end()) request(standIn, zoneBase + w.distance * 0.001, worldgen::LodMode::Approximate);
             else s->second.lastUsed = frame_;
         }
-        request(w.key, 1.0e8 + w.distance);
+        request(w.key, zoneBase + 2.0e6 + w.distance, modeFor(w.distance));
     }
 
     // Where the camera will be in two seconds (at most six chunks on): the tiles that place will want that are not there yet are asked for too, after everything the camera wants now.
@@ -742,7 +761,7 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
             wanted_ = std::move(current);
             for (const Wanted& w : ahead) {
                 if (shared_->building.load() >= kMaxBuilding) break;
-                if (tiles_.count(w.key) == 0) request(w.key, 1.5e8 + w.distance);
+                if (tiles_.count(w.key) == 0) request(w.key, 9.0e7 + w.distance, modeFor(w.distance));
             }
         }
     }
@@ -754,7 +773,14 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
         {
             std::lock_guard<std::mutex> lock(shared_->mutex);
             if (shared_->done.empty()) break;
-            r = std::move(shared_->done.back());
+            // The nearest tile first, not whichever band happened to finish last: the budget is small
+            // and the near circle is what must be on the GPU.
+            std::size_t best = 0;
+            for (std::size_t i = 1; i < shared_->done.size(); ++i) {
+                if (shared_->done[i].priority < shared_->done[best].priority) best = i;
+            }
+            r = std::move(shared_->done[best]);
+            if (best + 1 != shared_->done.size()) shared_->done[best] = std::move(shared_->done.back());
             shared_->done.pop_back();
         }
         if (r.epoch == shared_->epoch.load()) upload(std::move(r));
