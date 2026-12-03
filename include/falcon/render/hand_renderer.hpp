@@ -46,6 +46,8 @@ struct HandFrame {
     // the ticks left, counted as the game does: ticks left - the part of this tick + 1.
     int useDuration = 0;
     float useRemaining = 0.0f;
+    bool useOffhand = false;  // the item being used is in the off hand (the off hand shows the eating motion)
+    bool sleeveOff = true;    // the sleeve layer of the off arm
     bool preserveDepth = false;
 };
 
@@ -59,15 +61,16 @@ public:
     HandRenderer(const HandRenderer&) = delete;
     HandRenderer& operator=(const HandRenderer&) = delete;
 
-    // Once per game tick, with the stack in the main hand and the view angles.
-    void tick(const ItemStack& held, float yaw, float pitch);
-    // An attack, a block broken or placed: starts the swing (a swing already past its middle restarts).
-    void swing();
+    // Once per game tick, with both hands and the view angles.
+    void tick(const ItemStack& held, const ItemStack& offhand, float yaw, float pitch);
+    // An attack, a block broken or placed: starts the swing of that hand (a swing already past its middle restarts).
+    void swing(bool offhand = false);
+    [[nodiscard]] bool swingOffHand() const { return swingOffHand_; }
     // Attacking the air starts the attack cooldown over (the hand dips a little while it recovers).
     void resetAttackStrength() { attackTicker_ = 0; }
 
-    // Draws the hand over the world (clears the depth buffer first). With `offhand` it draws that stack in the other hand instead: mirrored, at rest
-    // (the game's ItemInHandRenderer.renderArmWithItem for InteractionHand.OFF_HAND, which has no swing or equip animation of its own).
+    // Draws the hand over the world (clears the depth buffer first). With `offhand` it draws that stack in the other hand instead, with its own
+    // swing, equip and use animations (the game's ItemInHandRenderer.renderArmWithItem for InteractionHand.OFF_HAND).
     void render(WorldRenderer& world, const HandFrame& frame, const ItemStack* offhand = nullptr);
     // Draws the items lying in the world (ItemEntityRenderer): each bobs and turns slowly, a bigger stack is drawn as a few copies. `viewProj` is the
     // frame's view and projection (the world is drawn relative to the camera, which is at `cam`).
@@ -81,9 +84,9 @@ public:
     void renderBlockEntities(WorldRenderer& world, const Matrix4f& viewProj, const std::vector<FallingBlock>& falling, const std::vector<PrimedTnt>& tnt, const std::array<double, 3>& cam,
                              double partialTick);
 
-    // For tests: the progress values the animation has now.
-    [[nodiscard]] float swingProgress(double partialTick) const;
-    [[nodiscard]] float equipProgress(double partialTick) const;
+    // For tests: the progress values the animation has now (the main hand unless `offhand` is asked).
+    [[nodiscard]] float swingProgress(double partialTick, bool offhand = false) const;
+    [[nodiscard]] float equipProgress(double partialTick, bool offhand = false) const;
 
 private:
     struct HeldModel {
@@ -96,7 +99,7 @@ private:
     };
     const HeldModel& modelFor(const ItemStack& stack);
     HeldModel buildHeldModel(const ItemStack& stack);
-    void drawArm(const HandFrame& frame, float side, float swing, float equip, float swayX, float swayY);
+    void drawArm(const HandFrame& frame, float side, float swing, float equip, float swayX, float swayY, bool sleeve);
 
     BlockModels& models_;
     ItemIcons& icons_;
@@ -114,14 +117,18 @@ private:
 
     // The animation state, as the game's.
     ItemStack shown_;                 // the stack being drawn (the old one until it has been lowered)
+    ItemStack shownOffhand_;          // the same for the off hand
     float mainHandHeight_ = 0.0f, oMainHandHeight_ = 0.0f;
+    float offHandHeight_ = 0.0f, oOffHandHeight_ = 0.0f;
     bool swinging_ = false;
+    bool swingOffHand_ = false;       // the arm that is swinging (the game has one swing at a time)
     int swingTime_ = 0;
     float attackAnim_ = 0.0f, oAttackAnim_ = 0.0f;
     float xBob_ = 0.0f, yBob_ = 0.0f, xBobO_ = 0.0f, yBobO_ = 0.0f;
     int attackTicker_ = 100;
     bool started_ = false;
     ItemStack held_;
+    ItemStack heldOffhand_;
 };
 
 }  // namespace falcon

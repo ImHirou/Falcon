@@ -535,10 +535,11 @@ private:
     void stopUsingSpyglass();
     int useTicksLeft_ = 0;       // ticks of the use that are left
     int useDuration_ = 0;        // the whole use
-    int usedSlot_ = -1;          // the hotbar slot of the item that is used
+    int usedSlot_ = -1;          // the hotbar slot of the item that is used (Inventory::kOffhand for the off hand)
+    bool usedOffhand_ = false;   // the item being eaten or drunk is in the off hand
     bool useHeld_ = false;       // the use key is down (set every frame)
     [[nodiscard]] bool canConsume(const ItemStack& stack) const;  // Consumable.canConsume: food only when hungry (or always eatable, or in creative); anything else always
-    void startUsingItem();
+    void startUsingItem(bool offhand = false);
     void stopUsingItem();
     void tickUsingItem();
     void completeUsingItem();

@@ -220,7 +220,7 @@ void GameSession::tickHud(double seconds) {
     hudTickAccumulator_ -= due * kTickSeconds;
     for (int i = 0; i < std::min(due, kMaxTicksPerFrame); ++i) {
         highlight_.tick(inventory_.selectedItem(), services_.options.notificationDisplayTime);
-        hand_.tick(inventory_.selectedItem(), player_.yaw, player_.pitch);
+        hand_.tick(inventory_.selectedItem(), inventory_.offhand(), player_.yaw, player_.pitch);
         chat_.tick();  // ages chat messages for the fade
     }
 }
@@ -664,7 +664,7 @@ void GameSession::tickBody() {
         const float away = std::abs(wrap(player_.yaw) - heading);
         target = (95.0f < away && away < 265.0f) ? heading - 180.0f : heading;  // walking backwards faces the other way round
     }
-    if (hand_.swingProgress(0.0) > 0.0f) target = player_.yaw;  // an attack or a placed block faces the way the player looks
+    if (hand_.swingProgress(0.0, hand_.swingOffHand()) > 0.0f) target = player_.yaw;  // an attack or a placed block faces the way the player looks
     bodyYaw_ += wrap(target - bodyYaw_) * 0.3f;
     float diff = std::clamp(wrap(player_.yaw - bodyYaw_), -75.0f, 75.0f);
     bodyYaw_ = player_.yaw - diff;

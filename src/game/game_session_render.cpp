@@ -185,7 +185,8 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
             pose.headPitch = player_.pitch;
             pose.walkPosition = walkPosition_ - walkSpeed_ * (1.0f - t);
             pose.walkSpeed = std::min(1.0f, walkSpeedOld_ + (walkSpeed_ - walkSpeedOld_) * t);
-            pose.attackProgress = hand_.swingProgress(partialTick_);
+            pose.attackProgress = hand_.swingProgress(partialTick_, hand_.swingOffHand());
+            pose.swingOffHand = hand_.swingOffHand();
             pose.crouching = player_.sneaking;
             pose.ageTicks = playerAgeTicks_ + partialTick_;
             pose.parts = services_.options.modelParts;
@@ -268,9 +269,11 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
         if (cam.bobX != 0.0f || cam.bobY != 0.0f || cam.bobRollDegrees != 0.0f || cam.bobPitchDegrees != 0.0f) {
             frame.bob = bobTransform(cam.bobX, cam.bobY, cam.bobRollDegrees, cam.bobPitchDegrees);
         }
+        frame.sleeveOff = services_.options.modelParts[frame.rightHanded ? 2 : 3];  // left_sleeve, right_sleeve
         if (usingItem_ && useDuration_ > 0) {
             frame.useDuration = useDuration_;
             frame.useRemaining = static_cast<float>(useTicksLeft_) - static_cast<float>(partialTick_) + 1.0f;
+            frame.useOffhand = usedOffhand_;
         }
         const auto envFog = renderer_.envFog();
         const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;

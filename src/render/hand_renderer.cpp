@@ -251,15 +251,17 @@ HandRenderer::~HandRenderer() {
 // ---------------------------------------------------------------------------------------------------------------
 // Animation
 
-void HandRenderer::swing() {
+void HandRenderer::swing(bool offhand) {
     if (!swinging_ || swingTime_ >= 3 || swingTime_ < 0) {  // (a swing past its middle starts over)
         swingTime_ = -1;
         swinging_ = true;
+        swingOffHand_ = offhand;
     }
 }
 
-void HandRenderer::tick(const ItemStack& held, float yaw, float pitch) {
+void HandRenderer::tick(const ItemStack& held, const ItemStack& offhand, float yaw, float pitch) {
     held_ = held;
+    heldOffhand_ = offhand;
     if (!started_) {
         started_ = true;
         xBob_ = xBobO_ = pitch;
@@ -286,21 +288,30 @@ void HandRenderer::tick(const ItemStack& held, float yaw, float pitch) {
     ++attackTicker_;
     // The equip animation: the hand rises to the height the attack cooldown allows, or sinks when the item changed.
     oMainHandHeight_ = mainHandHeight_;
+    oOffHandHeight_ = offHandHeight_;
     const bool same = (shown_.isEmpty() && held.isEmpty()) || (!shown_.isEmpty() && !held.isEmpty() && shown_.item == held.item);
+    const bool sameOff = (shownOffhand_.isEmpty() && offhand.isEmpty()) || (!shownOffhand_.isEmpty() && !offhand.isEmpty() && shownOffhand_.item == offhand.item);
     const float speed = held.isEmpty() ? 4.0f : std::max(0.1f, held.type().attackSpeed());
+    const float speedOff = offhand.isEmpty() ? 4.0f : std::max(0.1f, offhand.type().attackSpeed());
     const float strength = std::clamp((static_cast<float>(attackTicker_) + 0.5f) / (20.0f / speed), 0.0f, 1.0f);
+    const float strengthOff = std::clamp((static_cast<float>(attackTicker_) + 0.5f) / (20.0f / speedOff), 0.0f, 1.0f);
     const float target = same ? strength * strength * strength : 0.0f;
+    const float targetOff = sameOff ? strengthOff * strengthOff * strengthOff : 0.0f;
     mainHandHeight_ += std::clamp(target - mainHandHeight_, -0.4f, 0.4f);
+    offHandHeight_ += std::clamp(targetOff - offHandHeight_, -0.4f, 0.4f);
     if (mainHandHeight_ < 0.1f) shown_ = held;
+    if (offHandHeight_ < 0.1f) shownOffhand_ = offhand;
 }
 
-float HandRenderer::swingProgress(double partialTick) const {
+float HandRenderer::swingProgress(double partialTick, bool offhand) const {
+    if (offhand != swingOffHand_) return 0.0f;
     float f = attackAnim_ - oAttackAnim_;
     if (f < 0.0f) f += 1.0f;
     return oAttackAnim_ + f * static_cast<float>(partialTick);
 }
 
-float HandRenderer::equipProgress(double partialTick) const {
+float HandRenderer::equipProgress(double partialTick, bool offhand) const {
+    if (offhand) return 1.0f - (oOffHandHeight_ + (offHandHeight_ - oOffHandHeight_) * static_cast<float>(partialTick));
     return 1.0f - (oMainHandHeight_ + (mainHandHeight_ - oMainHandHeight_) * static_cast<float>(partialTick));
 }
 
@@ -395,7 +406,7 @@ const HandRenderer::HeldModel& HandRenderer::modelFor(const ItemStack& stack) {
 // ---------------------------------------------------------------------------------------------------------------
 // Drawing
 
-void HandRenderer::drawArm(const HandFrame& frame, float side, float swing, float equip, float swayX, float swayY) {
+void HandRenderer::drawArm(const HandFrame& frame, float side, float swing, float equip, float swayX, float swayY, bool sleeveVisible) {
     const double f = side;
     const double g = std::sqrt(static_cast<double>(swing));
     const double h = -0.3 * std::sin(g * kPi);
@@ -414,7 +425,7 @@ void HandRenderer::drawArm(const HandFrame& frame, float side, float swing, floa
     const double px = right ? -5.0 : 5.0;
     const double bx = right ? (slim_ ? -2.0 : -3.0) : -1.0;
     std::vector<BoxFace> faces = boxFaces(right ? 40 : 32, right ? 16 : 48, bx, -2.0, -2.0, w, 12.0, 4.0, 0.0);
-    if (frame.sleeve) {
+    if (sleeveVisible) {
         const auto sleeve = boxFaces(right ? 40 : 48, right ? 32 : 48, bx, -2.0, -2.0, w, 12.0, 4.0, 0.25);
         faces.insert(faces.end(), sleeve.begin(), sleeve.end());
     }
@@ -468,9 +479,9 @@ void HandRenderer::drawArm(const HandFrame& frame, float side, float swing, floa
 
 void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const ItemStack* offhand) {
     const bool other = offhand != nullptr;
-    const ItemStack& stack = other ? *offhand : shown_;
-    const float swing = other ? 0.0f : swingProgress(frame.partialTick);  // (a swing of the offhand is not animated here)
-    const float equip = other ? 0.0f : equipProgress(frame.partialTick);  // (0: the offhand is where it rests; 1 would be below the screen)
+    const ItemStack& stack = other ? shownOffhand_ : shown_;
+    const float swing = swingProgress(frame.partialTick, other);
+    const float equip = equipProgress(frame.partialTick, other);
     const float swayX = frame.pitch - (xBobO_ + (xBob_ - xBobO_) * static_cast<float>(frame.partialTick));
     const float swayY = frame.yaw - (yBobO_ + (yBob_ - yBobO_) * static_cast<float>(frame.partialTick));
     const HeldModel& model = modelFor(stack);
@@ -504,7 +515,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
     gl::Disable(gl::BLEND);
 
     if (stack.isEmpty()) {
-        if (!other) drawArm(frame, side, swing, equip, swayX, swayY);  // (an empty offhand is no arm on screen)
+        drawArm(frame, side, swing, equip, swayX, swayY, other ? frame.sleeveOff : frame.sleeve);
         if (frame.preserveDepth) gl::DepthRange(0.0, 1.0);
         return;
     }
@@ -517,7 +528,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
     const double g1 = std::sin(sq * kPi);
     M4 pose = rotX(swayX * 0.1) * rotY(swayY * 0.1) * translate(s * a, b, c) * translate(s * 0.56, -0.52 + static_cast<double>(equip) * -0.6, -0.72) *
               rotY(s * (45.0 + f1 * -20.0)) * rotZ(s * g1 * -20.0) * rotX(g1 * -80.0) * rotY(s * -45.0);
-    if (!other && frame.useDuration > 0) {
+    if (frame.useDuration > 0 && other == frame.useOffhand) {
         // FirstPersonHandsAndItemsRenderer.applyEatTransform, then applyItemArmTransform (no attack swing while something is eaten): the item bobs while it is chewed and is
         // brought to the middle, turned toward the mouth, as the use runs out.
         const double remaining = static_cast<double>(frame.useRemaining);
