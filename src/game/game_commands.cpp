@@ -18,6 +18,9 @@ namespace {
 
 constexpr const char* kSection = "\xC2\xA7";
 
+// How far a position may be from zero vertically: the game's own bound (Level.isInSpawnableBounds), two million chunks up or down.
+constexpr double kWorldEdge = 20'000'000.0;
+
 std::string lowerCase(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -460,7 +463,9 @@ void CommandRunner::teleport() {
     } else {
         return fail("Nothing to teleport to");
     }
-    if (target.y < kMinY - 64 || target.y > kMaxY + 64) return fail(tr("commands.teleport.invalidPosition"));
+    // The bounds of a position are the game's own (Level.isInSpawnableBounds: twenty million blocks up or down), not the height of the terrain: what is
+    // above the world is a place to fall from, and asking to go there is allowed.
+    if (target.y < -kWorldEdge || target.y > kWorldEdge) return fail(tr("commands.teleport.invalidPosition"));
     s.player_.setPosition(target.x, target.y, target.z);
     s.player_.vx = s.player_.vy = s.player_.vz = 0.0;
     s.player_.fallDistance = 0.0;
