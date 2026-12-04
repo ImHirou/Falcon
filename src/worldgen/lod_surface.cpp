@@ -108,10 +108,12 @@ std::uint32_t hashPlace(int x, int z) {
 }  // namespace
 
 BiomeId LodSurface::BiomeCache::at(const OverworldGenerator& generator, int x, int y, int z, int stride) {
-    // (The key is the coarse place: the whole biome noise cell the game samples is four blocks.)
-    const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x / stride)) << 42) ^
+    // The key is the coarse place: the game's own biome noise is sampled every four blocks, so four by four columns and four blocks of height share one
+    // answer. (Every column of the finest levels used to ask again, sixteen times over for the same place: a third of the LODs' cost was that one lookup.)
+    const int quant = stride > 4 ? stride : 4;
+    const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x / quant)) << 42) ^
                               (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y >> 2)) << 21) ^
-                              static_cast<std::uint32_t>(z / stride);
+                              static_cast<std::uint32_t>(z / quant);
     const auto it = values.find(key);
     if (it != values.end()) return it->second;
     const BiomeId biome = generator.biomeAt(x, y, z);
@@ -342,9 +344,11 @@ void LodSurface::gridRows(int originX, int originZ, int cell, int cells, LodMode
         }
     }
     if (mode == LodMode::Residual) {
-        // The real height on a sparse grid (every 4th column, and the last one), and the difference from the preliminary surface spread over the columns between.
+        // The real height on a sparse grid (every 8th column, and the last one), and the difference from the preliminary surface spread over the columns between.
+        // (Every fourth column was one exact height in sixteen: four times the exact probes for a correction that is interpolated anyway, and each probe is a gallop
+        // through the density, the most expensive thing a column does.)
         std::vector<int> nodes;
-        for (int g = 0; g < side; g += 4) nodes.push_back(g);
+        for (int g = 0; g < side; g += 8) nodes.push_back(g);
         if (nodes.back() != side - 1) nodes.push_back(side - 1);
         const auto n = static_cast<int>(nodes.size());
         std::vector<std::vector<float>> residualRow(static_cast<std::size_t>(n));

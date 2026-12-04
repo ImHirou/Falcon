@@ -16,6 +16,7 @@
 #include "falcon/world/decoration.hpp"
 #include "falcon/worldgen/overworld_generator.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -142,6 +143,15 @@ public:
     [[nodiscard]] std::array<float, 2> envFog() const { return {envFogStart_, envFogEnd_}; }
     [[nodiscard]] std::array<float, 3> waterFogColor() const { return waterFogColor_; }
     [[nodiscard]] std::array<float, 2> waterFogRange() const { return {waterFogStart_, waterFogEnd_}; }
+    // The fog the world itself fades into at the camera: the water's under water, the sky's horizon otherwise. Entities and the hand
+    // fade into the same colour, or a mob in the distance would turn black instead of blending into the horizon.
+    [[nodiscard]] std::array<float, 3> fogColor() const { return underwater_ ? waterFogColor_ : skyState_.horizon; }
+    // Its span in blocks, as world_renderer_draw.cpp draws it: the water's span under water, otherwise the dimension's fog and the
+    // render distance's terrain fog, whichever ends first.
+    [[nodiscard]] std::array<float, 2> fogRange(float renderDistanceBlocks) const {
+        if (underwater_) return {waterFogStart_, waterFogEnd_};
+        return {std::min(envFogStart_, renderDistanceBlocks * 0.6f), std::min(envFogEnd_, renderDistanceBlocks)};
+    }
     // The Brightness option (0..1) that lifts the dark end of the light map.
     void setBrightness(float brightness) { brightness_ = brightness; }
     // The sky of this moment (world/day_cycle.hpp): its colours, the sun, the moon, the stars, and how much of the sky's light the night takes away. Call every frame.
@@ -190,6 +200,8 @@ public:
     // server's: its terrain is not known here).
     void setLods(const LodSettings& settings);
     [[nodiscard]] LodStats lodStats() const { return lod_ ? lod_->stats() : LodStats{}; }
+    // --lod-bench: what making every LOD tile of a radius costs (LodRenderer::bench), with the LODs switched on to do it and no frame drawn.
+    [[nodiscard]] LodRenderer::Bench lodBench(double camX, double camZ, int nearChunks, int radiusChunks, int detail, int threads);
     // The Smooth Lighting option: per-corner light and ambient occlusion, or flat per-face light. Changing it re-meshes
     // everything (the light is baked into the vertices).
     void setSmoothLighting(bool on);
@@ -203,7 +215,10 @@ public:
     // used. Set once, before the first update().
     void setEdits(std::shared_ptr<WorldEdits> edits) { edits_ = std::move(edits); }
     // A small model drawn on top of the world with the world's shader (the held item): `mvp` takes its 0..1 space to the screen.
-    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture);
+    // `fogColor`/`fogRange`/`envFog`: the camera's fog, so a dropped item at the render distance or under water fades like the world
+    // (the hand of a first-person view is at the camera, where the fog never reaches it anyway).
+    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture, const std::array<float, 3>& fogColor = {0.0f, 0.0f, 0.0f},
+                  const std::array<float, 2>& fogRange = {1.0e9f, 2.0e9f}, const std::array<float, 2>& envFog = {1.0e9f, 2.0e9f});
     // The view and projection of the last frame drawn (the world is drawn relative to the camera): for drawing other things in it.
     [[nodiscard]] const Matrix4f& viewProjection() const { return lastViewProj_; }
     // The far plane the last frame was drawn with (a shader pack's depth reconstruction needs it).
@@ -241,8 +256,9 @@ public:
     // True if the chunk is rendered and currently in the view frustum / visible to the camera.
     [[nodiscard]] bool isChunkVisible(int chunkX, int chunkZ) const;
 
-    // Draws the sky and the blocks. The framebuffer must be cleared (depth too); this leaves depth test on.
-    void render(const Camera& camera, int framebufferWidth, int framebufferHeight, int renderDistance);
+    // Draws the sky and the blocks. The framebuffer must be cleared (depth too); this leaves depth test on. `afterOpaque` runs after the
+    // opaque and cutout blocks and before the see-through ones: it is where the entities go, so water and glass blend over them as the game does.
+    void render(const Camera& camera, int framebufferWidth, int framebufferHeight, int renderDistance, const std::function<void()>& afterOpaque = {});
     // Coloured lines in the world (the F3 + G chunk borders, the F3 + B hitboxes). Positions are world coordinates; `width` is in pixels (1 is a plain line, more is drawn as a strip
     // that keeps its width on the screen); `onTop` lines are not hidden by the world.
     struct DebugLine {

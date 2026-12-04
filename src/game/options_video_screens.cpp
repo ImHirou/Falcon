@@ -133,8 +133,10 @@ constexpr std::uint32_t kGrey = pack(0.6f, 0.6f, 0.6f, 1.0f);
 constexpr int kMargin = 10, kPageWidth = 100, kWidgetHeight = 20, kWidgetMargin = 5;
 constexpr int kListTop = 32, kListBottom = 60, kItemMargin = 3, kIconHeight = 28;
 
-// How far out the LODs reach, for a place on the slider: 64 to 8192 chunks on a scale where every doubling is the same distance, in steps that grow with the number.
+// How far out the LODs reach, for a place on the slider: 64 chunks to the whole world on a scale where every doubling is the same distance, in steps that grow with the
+// number. The very top of the slider is the world's edge (29 999 984 blocks across, so 1 874 999 chunks from the middle).
 int lodChunksFromSlider(double t) {
+    if (t >= 1.0) return kLodMaxChunks;
     const double raw = 64.0 * std::pow(128.0, std::clamp(t, 0.0, 1.0));
     const int step = raw < 128 ? 8 : raw < 256 ? 16 : raw < 512 ? 32 : raw < 1024 ? 64 : raw < 2048 ? 128 : raw < 4096 ? 256 : 512;
     return std::clamp(static_cast<int>(std::lround(raw / step)) * step, kLodMinChunks, kLodMaxChunks);
@@ -328,10 +330,13 @@ void buildPages(VideoSettingsModel& m, ScreenServices& services, const std::func
              Impact::High, &GameOptions::lodsEnabled, true);
     {
         const auto lodsOn = [](const GameOptions& g) { return g.lodsEnabled; };
-        Option& radius = b.range(2, 0, "LOD Distance", "How far out LODs reach, 64 to 8192 chunks from you. The further, the more of the world is drawn and the more the LODs cost.",
-                                 Impact::High, 0, 100, [](const GameOptions& g) { return static_cast<int>(std::lround(sliderFromLodChunks(g.lodChunkRadius) * 100.0)); },
-                                 [](GameOptions& g, int v) { g.lodChunkRadius = lodChunksFromSlider(v / 100.0); }, [chunks](int v) { return chunks(lodChunksFromSlider(v / 100.0)); },
-                                 true);
+        Option& radius = b.range(2, 0, "LOD Distance",
+                                 "How far out LODs reach, 64 chunks to the whole world. The further, the more of the world is drawn and the more the LODs cost. The top of the slider is "
+                                 "Maximum: every tile of the whole world is made, out to its edge (1 874 999 chunks), from the seed alone.",
+                                 Impact::High, 0, 100,
+                                 [](const GameOptions& g) { return g.lodChunkRadius >= kLodMaxChunks ? 100 : static_cast<int>(std::lround(sliderFromLodChunks(g.lodChunkRadius) * 100.0)); },
+                                 [](GameOptions& g, int v) { g.lodChunkRadius = v >= 100 ? kLodMaxChunks : lodChunksFromSlider(v / 100.0); },
+                                 [chunks](int v) { return v >= 100 ? std::string("Maximum (the whole world)") : chunks(lodChunksFromSlider(v / 100.0)); }, true);
         radius.enabled = lodsOn;
         Option& strength = b.cycle(2, 0, "LOD View Strength",
                                    "Low Detail: big columns, the cheapest. For the longest distances and for slower computers.\nMedium Detail: a balance. Columns get smaller close to the "

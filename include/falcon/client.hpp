@@ -93,6 +93,7 @@ struct ClientOptions {
     bool newWorld = false;                             // --new-world: make the world of --play first if it is not there (a scripted run needs one, and the menus are not there to make it)
     std::optional<std::array<double, 5>> camera;       // --cam X,Y,Z,YAW,PITCH: put the player there (and make them fly)
     std::optional<double> benchmark;                   // --bench <s>: fly a fixed path for s seconds, print frame times, exit
+    std::optional<int> lodBench;                       // --lod-bench <chunks>: time making every LOD tile of that radius, print, exit
     std::optional<double> holdLoading;                 // --hold-loading <s>: keep the "Loading terrain..." screen up at least this long
     bool captureLoading = false;                       // --capture-loading: capture without waiting for the world (the loading screen)
     std::vector<std::string> edits;                    // --edit X,Y,Z,BLOCK (repeatable): change a block once the world is ready

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <thread>
 #include <unordered_set>
 
 namespace falcon {
@@ -267,11 +268,15 @@ LodRenderer::Detail LodRenderer::detailOf(int detail) {
     }
 }
 
-worldgen::LodMode LodRenderer::modeFor(double distance) const {
+worldgen::LodMode LodRenderer::modeFor(double distance, int level) const {
     // The near circle gets the exact surface (the density gallop from a guess), the middle a sparse
-    // 4-column exact grid with the difference interpolated, and the far end the preliminary surface
-    // alone: about 2-4 microseconds a column, so the horizon exists as soon as it is asked for.
-    if (distance <= hotBlocks_) return worldgen::LodMode::Direct;
+    // exact grid with the difference interpolated, and the far end the preliminary surface alone: about
+    // 2-4 microseconds a column, so the horizon exists as soon as it is asked for.
+    // An exact height costs a gallop through the density (about twenty microseconds a column, ten times the
+    // interpolated kind), so it is only spent where a cell is so small that a block of error would show: the
+    // tiles of the first few levels. Further out the cells are several blocks across and the corrected
+    // surface is the same picture for a quarter of the cost.
+    if (distance <= hotBlocks_ && cellOf(level) <= 2) return worldgen::LodMode::Direct;
     if (distance <= mediumBlocks_) return worldgen::LodMode::Residual;
     return worldgen::LodMode::Approximate;
 }
@@ -352,7 +357,7 @@ void LodRenderer::setSettings(const LodSettings& requested) {
     // The top level is the first whose cells are fine enough for the far end.
     const double far = static_cast<double>(settings_.radiusChunks) * 16.0;
     topLevel_ = 0;
-    while (topLevel_ < 15 && static_cast<double>(cellOf(topLevel_)) * (1.0 / static_cast<double>(detail_.k)) < far) ++topLevel_;
+    while (topLevel_ < kLodMaxLevels && static_cast<double>(cellOf(topLevel_)) * (1.0 / static_cast<double>(detail_.k)) < far) ++topLevel_;
 }
 
 // ---- which tiles --------------------------------------------------------------------------------------------------------------------------------------------------
@@ -600,6 +605,102 @@ void LodRenderer::request(const TileKey& key, double priority, worldgen::LodMode
     }
 }
 
+// ---- measuring ----------------------------------------------------------------------------------------------------------------------------------------------------
+
+LodRenderer::Bench LodRenderer::bench(double camX, double camZ, int nearChunks, int radiusChunks, int detail, int threads) {
+    LodSettings s;
+    s.enabled = true;
+    s.radiusChunks = std::clamp(radiusChunks, kLodMinChunks, kLodMaxChunks);
+    s.detail = std::clamp(detail, kLodDetailLow, kLodDetailFull);
+    settings_ = s;
+    detail_ = detailOf(s.detail);
+    const double far = static_cast<double>(s.radiusChunks) * 16.0;
+    topLevel_ = 0;
+    while (topLevel_ < kLodMaxLevels && static_cast<double>(cellOf(topLevel_)) * (1.0 / static_cast<double>(detail_.k)) < far) ++topLevel_;
+    const double nearBlocks = static_cast<double>(nearChunks) * 16.0;
+    const double zoneSpan = std::max(1.0, far - nearBlocks);
+    hotBlocks_ = nearBlocks + std::clamp(zoneSpan * 0.12, 128.0, 768.0);
+    mediumBlocks_ = nearBlocks + zoneSpan * 0.45;
+    select(camX, camZ, nearBlocks, far);
+
+    Bench out;
+    out.tiles = static_cast<long>(wanted_.size());
+    const int side = kCells + 3;
+    std::vector<std::unique_ptr<TileBuild>> builds;
+    builds.reserve(wanted_.size());
+    for (const Wanted& w : wanted_) {
+        auto build = std::make_unique<TileBuild>();
+        build->level = w.key.level;
+        build->tx = w.key.tx;
+        build->tz = w.key.tz;
+        build->cell = cellOf(w.key.level);
+        const double size = tileSize(w.key.level);
+        build->originX = static_cast<int>(std::llround(static_cast<double>(w.key.tx) * size));
+        build->originZ = static_cast<int>(std::llround(static_cast<double>(w.key.tz) * size));
+        build->grid.side = side;
+        build->grid.columns.assign(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), worldgen::LodColumn{});
+        builds.push_back(std::move(build));
+    }
+    out.columns = static_cast<long>(builds.size()) * side * side;
+
+    const int bands = std::clamp(threads, 1, 64);
+    const auto started = std::chrono::steady_clock::now();
+    // The rows of a tile as its bands: every thread takes the next band of the next tile, so all of them are busy to the end.
+    std::atomic<std::size_t> nextBand{0};
+    std::atomic<double> modeSeconds[3] = {};
+    std::atomic<long> modeColumns[3] = {};
+    const std::size_t bandsTotal = builds.size() * static_cast<std::size_t>(bands);
+    const auto readRows = [&] {
+        for (;;) {
+            const std::size_t job = nextBand.fetch_add(1);
+            if (job >= bandsTotal) return;
+            const std::size_t t = job / static_cast<std::size_t>(bands);
+            const int b = static_cast<int>(job % static_cast<std::size_t>(bands));
+            TileBuild& build = *builds[t];  // (a band writes rows of its own: several jobs hold the same tile at once)
+            const int first = side * b / bands, last = side * (b + 1) / bands;
+            const worldgen::LodMode mode = modeFor(wanted_[t].distance, wanted_[t].key.level);
+            const auto bandStarted = std::chrono::steady_clock::now();
+            surface_->gridRows(build.originX, build.originZ, build.cell, kCells, mode, build.grid, first, last - first);
+            const double bandSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - bandStarted).count();
+            const int slot = mode == worldgen::LodMode::Direct ? 0 : (mode == worldgen::LodMode::Residual ? 1 : 2);
+            modeSeconds[slot] = modeSeconds[slot].load() + bandSeconds;
+            modeColumns[slot] = modeColumns[slot].load() + static_cast<long>(last - first) * side;
+        }
+    };
+    std::vector<std::thread> workers;
+    workers.reserve(static_cast<std::size_t>(bands - 1));
+    for (int i = 1; i < bands; ++i) workers.emplace_back(readRows);
+    readRows();
+    for (std::thread& w : workers) w.join();
+    out.readSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    // Then the quads of every tile.
+    std::atomic<std::size_t> nextTile{0};
+    std::atomic<long> vertices{0};
+    const auto makeQuads = [&] {
+        for (;;) {
+            const std::size_t t = nextTile.fetch_add(1);
+            if (t >= builds.size()) return;
+            float minY = 0.0f, maxY = 0.0f;
+            const std::vector<Vertex> quads = buildColumns(builds[t]->grid, builds[t]->cell, textures_, minY, maxY);
+            vertices.fetch_add(static_cast<long>(quads.size()));
+        }
+    };
+    const auto meshStarted = std::chrono::steady_clock::now();
+    workers.clear();
+    for (int i = 1; i < bands; ++i) workers.emplace_back(makeQuads);
+    makeQuads();
+    for (std::thread& w : workers) w.join();
+    out.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    out.meshSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - meshStarted).count();
+    out.vertices = vertices.load();
+    for (int i = 0; i < 3; ++i) {
+        out.byMode[i] = modeSeconds[i].load();
+        out.columnsByMode[i] = modeColumns[i].load();
+    }
+    wanted_.clear();
+    return out;
+}
+
 // ---- the GPU's side -----------------------------------------------------------------------------------------------------------------------------------------------
 
 bool LodRenderer::allocate(std::uint32_t count, int& buffer, std::uint32_t& first) {
@@ -733,7 +834,7 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
             if (s == tiles_.end()) request(standIn, zoneBase + w.distance * 0.001, worldgen::LodMode::Approximate);
             else s->second.lastUsed = frame_;
         }
-        request(w.key, zoneBase + 2.0e6 + w.distance, modeFor(w.distance));
+        request(w.key, zoneBase + 2.0e6 + w.distance, modeFor(w.distance, w.key.level));
     }
 
     // Where the camera will be in two seconds (at most six chunks on): the tiles that place will want that are not there yet are asked for too, after everything the camera wants now.
@@ -761,7 +862,7 @@ void LodRenderer::update(double camX, double camZ, int nearChunks, double upload
             wanted_ = std::move(current);
             for (const Wanted& w : ahead) {
                 if (shared_->building.load() >= kMaxBuilding) break;
-                if (tiles_.count(w.key) == 0) request(w.key, 9.0e7 + w.distance, modeFor(w.distance));
+                if (tiles_.count(w.key) == 0) request(w.key, 9.0e7 + w.distance, modeFor(w.distance, w.key.level));
             }
         }
     }

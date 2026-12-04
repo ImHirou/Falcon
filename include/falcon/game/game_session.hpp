@@ -138,6 +138,10 @@ public:
     void teleport(double x, double y, double z, float yaw, float pitch);
     // Flies a fixed path for `seconds` and measures; benchmarkDone() turns true when it has finished.
     void startBenchmark(double seconds);
+    // --lod-bench: times making every LOD tile of `radiusChunks` chunks (on every core, then on one), then lodBenchmarkDone() is true.
+    void startLodBenchmark(int radiusChunks);
+    [[nodiscard]] bool lodBenchmarkDone() const { return lodBench_.done; }
+    [[nodiscard]] std::vector<std::string> lodBenchmarkReport() const { return lodBench_.lines; }
     [[nodiscard]] bool benchmarkDone() const { return benchmark_.done; }
     // Frame time numbers of the benchmark as lines of text (also what --bench prints).
     [[nodiscard]] std::vector<std::string> benchmarkReport() const;
@@ -678,6 +682,12 @@ private:
     bool trimPending_ = false;  // a burst of loading happened: give the memory it used back once things are quiet
     double quietSeconds_ = 0.0;
     Benchmark benchmark_;
+    struct LodBench {
+        bool running = false, done = false;
+        int radius = 0;
+        std::vector<std::string> lines;
+    };
+    LodBench lodBench_;
 };
 
 }  // namespace falcon

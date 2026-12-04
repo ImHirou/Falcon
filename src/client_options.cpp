@@ -203,6 +203,8 @@ ClientOptions parseOptions(int argc, const char* const* argv) {
             o.edits.push_back(nextValue(i, argc, argv));
         } else if (arg == "--bench") {
             o.benchmark = std::stod(nextValue(i, argc, argv));
+        } else if (arg == "--lod-bench") {
+            o.lodBench = std::stoi(nextValue(i, argc, argv));
         } else if (arg == "--compare-vanilla") {
             o.compareVanilla = nextValue(i, argc, argv);
         } else if (arg == "--audit-lighting") {

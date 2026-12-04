@@ -35,7 +35,10 @@
 namespace falcon {
 
 inline constexpr int kLodMinChunks = 64;
-inline constexpr int kLodMaxChunks = 8192;
+// The whole world, from its middle to its edge (the world border is 29 999 984 blocks across: 1 874 999 chunks from the middle).
+inline constexpr int kLodMaxChunks = 1875000;
+// The most levels of detail: a level doubles the cell, so the coarsest cells are 16 777 216 blocks across and the whole world is a few dozen tiles.
+inline constexpr int kLodMaxLevels = 24;
 // "LOD View Strength": how fine the cells are, and so what the LODs cost.
 inline constexpr int kLodDetailLow = 0, kLodDetailMedium = 1, kLodDetailFull = 2;
 
@@ -97,6 +100,18 @@ public:
                 const std::array<float, 2>& envFog, gl::GLuint lightmapTexture, int fogNearChunks = -1, int holeChunkX = 0, int holeChunkZ = 0, int holeRadius2 = -1);
 
     [[nodiscard]] LodStats stats() const { return stats_; }
+
+    // ---- measuring -------------------------------------------------------------------------------------------------------------------------------------------
+    // What making every tile the quadtree wants for a radius costs, with no frame, no queue and no GPU: every tile's columns are read (the mode its distance gives it)
+    // and its quads made, split over `threads` threads (1: what one core costs on its own). --lod-bench runs this, to compare one build of the LODs with another.
+    struct Bench {
+        double seconds = 0.0;
+        double readSeconds = 0.0, meshSeconds = 0.0;  // the columns read (noise and biome) and the quads made of them
+        double byMode[3] = {0.0, 0.0, 0.0};           // the read time of the exact, the corrected and the interpolated tiles, and how many columns of each
+        long columnsByMode[3] = {0, 0, 0};
+        long tiles = 0, columns = 0, vertices = 0;
+    };
+    Bench bench(double camX, double camZ, int nearChunks, int radiusChunks, int detail, int threads);
 
     // A tile is 32 x 32 cells.
     static constexpr int kCells = 32;
@@ -179,7 +194,7 @@ private:
     // The zones: the near circle is drawn from the exact heights, the middle from the sparse corrected
     // surface, and the far end from the preliminary surface, so the horizon is there almost at once.
     [[nodiscard]] int zoneOf(double distance) const { return distance <= hotBlocks_ ? 0 : (distance <= mediumBlocks_ ? 1 : 2); }
-    [[nodiscard]] worldgen::LodMode modeFor(double distance) const;
+    [[nodiscard]] worldgen::LodMode modeFor(double distance, int level) const;
     void request(const TileKey& key, double priority, worldgen::LodMode mode);
     void upload(Result&& result);
     void evict();

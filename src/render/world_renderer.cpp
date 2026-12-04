@@ -1030,6 +1030,12 @@ void WorldRenderer::setLods(const LodSettings& settings) {
     if (lod_) lod_->setSettings(lodSettings_);
 }
 
+LodRenderer::Bench WorldRenderer::lodBench(double camX, double camZ, int nearChunks, int radiusChunks, int detail, int threads) {
+    setLods({true, radiusChunks, detail});
+    if (!lod_) return {};
+    return lod_->bench(camX, camZ, nearChunks, radiusChunks, detail, threads);
+}
+
 void WorldRenderer::update(double playerX, double playerZ, int renderDistance, double uploadBudgetMs) {
     if (lod_ && lodSettings_.enabled) lod_->update(playerX, playerZ, renderDistance, uploadBudgetMs * 0.5);
     const int pcx = chunkOf(static_cast<int>(std::floor(playerX)));

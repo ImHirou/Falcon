@@ -884,6 +884,7 @@ int Client::run() {
                         session->teleport(c[0], c[1], c[2], static_cast<float>(c[3]), static_cast<float>(c[4]));
                     }
                     if (options_.benchmark) session->startBenchmark(*options_.benchmark);
+                    if (options_.lodBench) session->startLodBenchmark(*options_.lodBench);
                     if (options_.holdLoading) session->setMinLoadSeconds(*options_.holdLoading);
                     screens.push_back(std::make_unique<InGameScreen>(navigator, services));
                     screens.back()->resize(guiWidth, guiHeight);
@@ -1169,6 +1170,12 @@ int Client::run() {
             trimAfterShow = false;
             trimWorkingSet();
             memStage("after trimming");
+        }
+        // --lod-bench: report what making the LODs of a radius cost, and leave.
+        if (session != nullptr && session->lodBenchmarkDone()) {
+            for (const std::string& line : session->lodBenchmarkReport()) falcon::log::line("%s\n", line.c_str());
+            std::fflush(stdout);
+            return 0;
         }
         // The benchmark: report and leave once the flight is over.
         if (session != nullptr && session->benchmarkDone()) {

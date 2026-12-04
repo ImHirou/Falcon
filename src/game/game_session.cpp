@@ -537,6 +537,15 @@ void GameSession::startBenchmark(double seconds) {
     player_.flying = true;
 }
 
+// --lod-bench: the numbers of making every LOD tile of a radius, on every core and then on one (the main thread, once the world is ready).
+void GameSession::startLodBenchmark(int radiusChunks) {
+    lodBench_ = {};
+    lodBench_.running = true;
+    lodBench_.radius = radiusChunks;
+    pinnedPose_ = true;
+    player_.canFly = true;
+    player_.flying = true;
+}
 void GameSession::applyLook(bool active) {
     if (!active) return;
     double dx = 0.0;
@@ -717,6 +726,31 @@ void GameSession::update(double dt, bool active, int framebufferWidth, int frame
         return;
     }
 
+    if (lodBench_.running) {
+        const Camera where = camera();
+        const int detail = services_.options.lodDetail;
+        const int nearChunks = services_.options.renderDistance;
+        const int threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+        const LodRenderer::Bench many = renderer_.lodBench(where.x, where.z, nearChunks, lodBench_.radius, detail, threads);
+        const LodRenderer::Bench one = renderer_.lodBench(where.x, where.z, nearChunks, lodBench_.radius, detail, 1);
+        const auto describe = [](const std::string& what, const LodRenderer::Bench& b) {
+            return format("%s: %.3f s (read %.3f, quads %.3f), %ld tiles, %ld columns, %.2f M vertices (%.2f M vertices a second)", what.c_str(), b.seconds, b.readSeconds, b.meshSeconds, b.tiles, b.columns,
+                          static_cast<double>(b.vertices) / 1.0e6, static_cast<double>(b.vertices) / std::max(1.0e-9, b.seconds) / 1.0e6);
+        };
+        lodBench_.lines.push_back(format("lod bench: %d chunks of radius, detail %d, %d chunks of real world", lodBench_.radius, detail, nearChunks));
+        lodBench_.lines.push_back(describe(format("%d threads", threads), many));
+        lodBench_.lines.push_back(describe("1 thread", one));
+        const auto byZone = [](const std::string& what, const LodRenderer::Bench& b) {
+            return format("%s by zone: exact %.2f us a column (%ld), corrected %.2f us (%ld), interpolated %.2f us (%ld)", what.c_str(),
+                          b.columnsByMode[0] > 0 ? b.byMode[0] * 1.0e6 / static_cast<double>(b.columnsByMode[0]) : 0.0, b.columnsByMode[0],
+                          b.columnsByMode[1] > 0 ? b.byMode[1] * 1.0e6 / static_cast<double>(b.columnsByMode[1]) : 0.0, b.columnsByMode[1],
+                          b.columnsByMode[2] > 0 ? b.byMode[2] * 1.0e6 / static_cast<double>(b.columnsByMode[2]) : 0.0, b.columnsByMode[2]);
+        };
+        lodBench_.lines.push_back(byZone("1 thread", one));
+        lodBench_.running = false;
+        lodBench_.done = true;
+        falcon::log::line("lod bench: done\n");
+    }
     if (benchmark_.running) {
         // A fixed flight over the terrain: along +X at 24 blocks a second, turning slowly, 25 blocks above the ground.
         benchmark_.elapsed += dt;
