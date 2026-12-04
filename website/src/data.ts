@@ -1,7 +1,7 @@
 // Everything the page states as a number lives here, with where it comes from. The measurements are those of
 // docs/vs-vanilla.md (docs/benchmarks/vs-vanilla.json) and docs/performance.md; change them together with those files.
 
-export const VERSION = '1.4.1';
+export const VERSION = '1.4.2';
 export const REPO = 'https://github.com/itarqos5/Falcon';
 export const RELEASE = 'https://github.com/itarqos5/Falcon/releases/latest';
 export const LAUNCHER_SIZE = '9.5 MB';
@@ -93,6 +93,20 @@ export const shots = [
 ];
 
 export const changelog = [
+  {
+    version: '1.4.2',
+    date: '4 December 2026',
+    summary: 'LODs about twice as fast, the whole world as an LOD distance, and held items put right.',
+    items: [
+      'The distant world is built about twice as fast: 8000 chunks take 2.74 s instead of 4.55 s on twelve threads (10.1 s instead of 18.2 s on one core).',
+      'Exact heights are spent only in the first ring of tiles; further out the corrected surface, sampled every eighth column, is the same picture for a quarter of the cost. The biome was looked up once a column although four by four share one answer.',
+      'LOD Distance now goes to Maximum: the whole world (1 874 999 chunks, 24 levels of detail) is about 4.9 s, and the radius past 8192 chunks is saved instead of clamped.',
+      '--lod-bench <chunks> measures a build with no frame, queue or GPU, per zone and per phase.',
+      '/tp accepts any height up to the game's twenty million blocks, not just the height of the terrain.',
+      'Held swords, tools and spears draw their sprite again (the native-resolution change made them a slab); the trident is in the hand and in its icon again.',
+      'Mobs, paintings, item frames, dropped items and the third-person body fade into the camera's fog colour instead of black.',
+    ],
+  },
   {
     version: '1.4.1',
     date: '2 December 2026',
