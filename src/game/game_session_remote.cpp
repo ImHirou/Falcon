@@ -606,10 +606,13 @@ int GameSession::entityUnderCrosshair(const std::array<double, 3>& eye, const st
     return found;
 }
 
-// FALCON_TEST_MOBS=zombie,pig,sheep: a row of those mobs five blocks in front of the player, walking on the spot, for a look at the models and pictures (a test aid).
+// FALCON_TEST_MOBS=zombie,pig,sheep: a row of those mobs in front of the player, walking on the spot, for a look at the models and
+// pictures; FALCON_TEST_MOBS_DISTANCE moves the row away from the player (for the fog). (a test aid)
 void GameSession::renderTestMobs(const std::array<double, 3>& camPos) {
     static const char* const list = std::getenv("FALCON_TEST_MOBS");
+    static const char* const distanceText = std::getenv("FALCON_TEST_MOBS_DISTANCE");
     if (list == nullptr || !mobs_ || !ready_) return;
+    const double distance = distanceText != nullptr ? std::max(0.0, std::atof(distanceText)) : 4.5;
     std::string names = list;
     double x = 0.0;
     const double yaw = static_cast<double>(player_.yaw) * 3.14159265358979 / 180.0;
@@ -626,7 +629,7 @@ void GameSession::renderTestMobs(const std::array<double, 3>& camPos) {
         if (type.empty()) continue;
         if (type.compare(0, 6, "frame:") == 0) {  // frame:diamond (a frame with that item in it)
             const auto item = itemRegistry().find(type.substr(6));
-            const std::array<double, 3> middle = {player_.x + forwardX * 4.5 + rightX * x, player_.y + 1.0, player_.z + forwardZ * 4.5 + rightZ * x};
+            const std::array<double, 3> middle = {player_.x + forwardX * distance + rightX * x, player_.y + 1.0, player_.z + forwardZ * distance + rightZ * x};
             const Texture2D* icon = nullptr;
             if (item) {
                 const int key = static_cast<int>(*item);
@@ -644,22 +647,22 @@ void GameSession::renderTestMobs(const std::array<double, 3>& camPos) {
         if (type.compare(0, 9, "painting:") == 0) {  // painting:kebab:1:1 (the picture, its width and height in blocks)
             const std::size_t c1 = type.find(':', 9), c2 = c1 == std::string::npos ? c1 : type.find(':', c1 + 1);
             if (c2 != std::string::npos) {
-                const std::array<double, 3> middle = {player_.x + forwardX * 4.5 + rightX * x, player_.y + 1.0, player_.z + forwardZ * 4.5 + rightZ * x};
+                const std::array<double, 3> middle = {player_.x + forwardX * distance + rightX * x, player_.y + 1.0, player_.z + forwardZ * distance + rightZ * x};
                 mobs_->renderPainting(renderer_.viewProjection(), camPos, type.substr(9, c1 - 9), std::atoi(type.c_str() + c1 + 1), std::atoi(type.c_str() + c2 + 1), middle, player_.yaw + 180.0f, {1.0f, 1.0f, 1.0f});
             }
             x += 1.6;
             continue;
         }
         MobPose mob;
-        mob.position = {player_.x + forwardX * 4.5 + rightX * x, player_.y, player_.z + forwardZ * 4.5 + rightZ * x};
+        mob.position = {player_.x + forwardX * distance + rightX * x, player_.y, player_.z + forwardZ * distance + rightZ * x};
         mob.bodyYaw = player_.yaw + 180.0f - 25.0f;  // (facing the player, turned a little)
         mob.walkPosition = static_cast<float>(playerAgeTicks_ + partialTick_) * 0.6f;
         mob.walkSpeed = 0.8f;
         mob.ageTicks = playerAgeTicks_ + partialTick_;
+        // The camera's fog, as renderLocalMobs uses it: painting it black here turned a mob at the render distance black.
         const auto envFog = renderer_.envFog();
-        const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
-        const std::array<float, 2> fogRange = {fogEnd * 0.6f, fogEnd};
-        const std::array<float, 3> fogColor = {0.0f, 0.0f, 0.0f};
+        const std::array<float, 3> fogColor = renderer_.fogColor();
+        const std::array<float, 2> fogRange = renderer_.fogRange(static_cast<float>(renderDistance()) * 16.0f);
         mobs_->render(renderer_.viewProjection(), camPos, type, mob, fogColor, fogRange, envFog);
         x += 1.6;
     }
@@ -1021,19 +1024,12 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
             int mobSky = 15, mobBlock = 0;
             renderer_.lightAtWithCarried(static_cast<int>(std::floor(mob.position[0])), static_cast<int>(std::floor(mob.position[1] + 1.0)), static_cast<int>(std::floor(mob.position[2])), mobSky, mobBlock);
             mob.light = entityLightColor(mobSky, mobBlock, static_cast<float>(services_.options.gamma));
-            const Block remoteMobBlock = renderer_.level().block(static_cast<int>(std::floor(mob.position[0])), static_cast<int>(std::floor(mob.position[1])), static_cast<int>(std::floor(mob.position[2])));
-            const bool remoteMobInWater = registry_->state(remoteMobBlock).has(kStateWater);
+            // The same camera fog as every other entity: the water is drawn over the mob afterwards, so a second fog for its being under
+            // water would tint it twice.
             const auto envFog = renderer_.envFog();
             const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
-            std::array<float, 2> fogRange;
-            std::array<float, 3> fogColor;
-            if (remoteMobInWater) {
-                fogRange = renderer_.waterFogRange();
-                fogColor = renderer_.waterFogColor();
-            } else {
-                fogRange = {fogEnd * 0.6f, fogEnd};
-                fogColor = {0.0f, 0.0f, 0.0f};
-            }
+            const std::array<float, 2> fogRange = renderer_.fogRange(fogEnd);
+            const std::array<float, 3> fogColor = renderer_.fogColor();
             mobs_->render(renderer_.viewProjection(), camPos, *type, mob, fogColor, fogRange, envFog);
             continue;
         }

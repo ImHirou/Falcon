@@ -88,6 +88,13 @@ public:
     PlayerBodyRenderer(const PlayerBodyRenderer&) = delete;
     PlayerBodyRenderer& operator=(const PlayerBodyRenderer&) = delete;
 
+    // The fog the camera is in (world_renderer.hpp fogColor() and fogRange()): the body fades into it like every other entity, or a
+    // body at the horizon would stay sharp (or, with the old black colour, darken into nothing). Call every frame; no fog by default.
+    void setFog(const std::array<float, 3>& color, const std::array<float, 2>& range, const std::array<float, 2>& envFog) {
+        fogColor_ = color;
+        fogRange_ = range;
+        envFog_ = envFog;
+    }
     // Draws the body into the frame that was just drawn; `viewProj` is that frame's view and projection, `cam` where its camera is.
     void render(const Matrix4f& viewProj, const std::array<double, 3>& cam, const BodyPose& pose, BodyHands* hands = nullptr);
 
@@ -117,6 +124,9 @@ private:
     ShaderProgram shader_;
     gl::GLint uProj_ = -1, uLight_ = -1, uSkin_ = -1, uTint_ = -1;
     gl::GLint uFogColor_ = -1, uFogRange_ = -1, uEnvFog_ = -1;
+    std::array<float, 3> fogColor_{};
+    std::array<float, 2> fogRange_{1.0e9f, 2.0e9f};
+    std::array<float, 2> envFog_{1.0e9f, 2.0e9f};
     gl::GLuint vao_ = 0, vbo_ = 0;
 };
 

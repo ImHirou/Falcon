@@ -58,7 +58,7 @@ float WorldRenderer::farPlaneFor(int radiusChunks, double cameraY) {
     return std::max({256.0f, across, diagonal});
 }
 
-void WorldRenderer::render(const Camera& camera, int framebufferWidth, int framebufferHeight, int renderDistance) {
+void WorldRenderer::render(const Camera& camera, int framebufferWidth, int framebufferHeight, int renderDistance, const std::function<void()>& afterOpaque) {
     measureGpu(true);
     models_.animate(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 20.0);  // water, lava and fire move
     const float aspect = static_cast<float>(framebufferWidth) / static_cast<float>(std::max(1, framebufferHeight));
@@ -177,47 +177,55 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         gl::Clear(gl::DEPTH_BUFFER_BIT);
     }
 
-    // The blocks.
-    gl::Enable(gl::DEPTH_TEST);
-    gl::DepthFunc(gl::LEQUAL);
-    gl::Enable(gl::CULL_FACE);
-    gl::CullFace(gl::BACK);
-    gl::FrontFace(gl::CCW);
-    world_.use();
-    gl::UniformMatrix4fv(uViewProj_, 1, 0, viewProj.m.data());
+    // The blocks. The state is a lambda because the entities are drawn between the opaque and the see-through blocks (the game's
+    // order): the entity renderers use their own shaders, and the item ones borrow the world shader, so the world has to be set up again
+    // after them before the water is blended over what is behind it.
     const float fogEnd = static_cast<float>(drawRadius(renderDistance)) * 16.0f;  // (a zoom's chunks reach further, and the haze with them)
-    if (underwater_) {
-        gl::Uniform3f(uFogColor_, waterFogColor_[0], waterFogColor_[1], waterFogColor_[2]);
-        gl::Uniform2f(uEnvFog_, waterFogStart_, waterFogEnd_);
-    } else {
-        gl::Uniform3f(uFogColor_, skyState_.horizon[0], skyState_.horizon[1], skyState_.horizon[2]);
-        gl::Uniform2f(uEnvFog_, envFogStart_, envFogEnd_);  // (the dimension's own fog, if it has one)
-    }
-    if (lodsOn) {  // the haze belongs to the far end of the LODs, not to the edge of the chunks
-        const auto [lodFogStart, lodFogEnd] = LodRenderer::fogRange(lodSettings_.radiusChunks, drawRadius(renderDistance));
-        gl::Uniform2f(uFogRange_, lodFogStart, lodFogEnd);
-    } else {
-        gl::Uniform2f(uFogRange_, fogEnd * 0.6f, fogEnd);
-    }
-    models_.uploadPending();  // pictures the workers have loaded since the last frame
-    models_.bindTextures(0);
-    gl::Uniform1i(uTex_, 0);
-    // The carried light (texture unit 1), relative to the camera like every position in the shader.
-    gl::ActiveTexture(gl::TEXTURE1);
-    gl::BindTexture(gl::TEXTURE_3D, heldLightTex_);
-    gl::ActiveTexture(gl::TEXTURE0);
-    gl::Uniform1i(uHeldLight_, 1);
-    gl::Uniform1f(uHeldOn_, heldLightLevel_ > 0 ? 1.0f : 0.0f);
-    gl::Uniform3f(uHeldOrigin_, static_cast<float>(heldLightX_ - kHeldLightSize / 2 - camera.x), static_cast<float>(heldLightY_ - kHeldLightSize / 2 - camera.y),
-                  static_cast<float>(heldLightZ_ - kHeldLightSize / 2 - camera.z));
+    const auto bindTerrainState = [&] {
+        gl::Enable(gl::DEPTH_TEST);
+        gl::DepthFunc(gl::LEQUAL);
+        gl::Enable(gl::CULL_FACE);
+        gl::CullFace(gl::BACK);
+        gl::FrontFace(gl::CCW);
+        world_.use();
+        gl::UniformMatrix4fv(uViewProj_, 1, 0, viewProj.m.data());
+        if (underwater_) {
+            gl::Uniform3f(uFogColor_, waterFogColor_[0], waterFogColor_[1], waterFogColor_[2]);
+            gl::Uniform2f(uEnvFog_, waterFogStart_, waterFogEnd_);
+        } else {
+            gl::Uniform3f(uFogColor_, skyState_.horizon[0], skyState_.horizon[1], skyState_.horizon[2]);
+            gl::Uniform2f(uEnvFog_, envFogStart_, envFogEnd_);  // (the dimension's own fog, if it has one)
+        }
+        if (lodsOn) {  // the haze belongs to the far end of the LODs, not to the edge of the chunks
+            const auto [lodFogStart, lodFogEnd] = LodRenderer::fogRange(lodSettings_.radiusChunks, drawRadius(renderDistance));
+            gl::Uniform2f(uFogRange_, lodFogStart, lodFogEnd);
+        } else {
+            gl::Uniform2f(uFogRange_, fogEnd * 0.6f, fogEnd);
+        }
+        models_.uploadPending();  // pictures the workers have loaded since the last frame
+        models_.bindTextures(0);
+        gl::Uniform1i(uTex_, 0);
+        // The carried light (texture unit 1), relative to the camera like every position in the shader.
+        gl::ActiveTexture(gl::TEXTURE1);
+        gl::BindTexture(gl::TEXTURE_3D, heldLightTex_);
+        gl::ActiveTexture(gl::TEXTURE0);
+        gl::Uniform1i(uHeldLight_, 1);
+        gl::Uniform1f(uHeldOn_, heldLightLevel_ > 0 ? 1.0f : 0.0f);
+        gl::Uniform3f(uHeldOrigin_, static_cast<float>(heldLightX_ - kHeldLightSize / 2 - camera.x), static_cast<float>(heldLightY_ - kHeldLightSize / 2 - camera.y),
+                      static_cast<float>(heldLightZ_ - kHeldLightSize / 2 - camera.z));
 
-    // The light map picture (texture unit 2); made again only when the Brightness option changed.
-    if (lightmapBrightness_ != brightness_ || lightmapSkyChanged()) updateLightmap();
-    gl::ActiveTexture(gl::TEXTURE0 + 2);
-    gl::BindTexture(gl::TEXTURE_2D, lightmapTex_);
-    gl::ActiveTexture(gl::TEXTURE0);
-    gl::Uniform1i(uLightmap_, 2);
-    gl::Uniform1f(uInstanced_, 0.0f);
+        // The light map picture (texture unit 2); made again only when the Brightness option changed.
+        if (lightmapBrightness_ != brightness_ || lightmapSkyChanged()) updateLightmap();
+        gl::ActiveTexture(gl::TEXTURE0 + 2);
+        gl::BindTexture(gl::TEXTURE_2D, lightmapTex_);
+        gl::ActiveTexture(gl::TEXTURE0);
+        gl::Uniform1i(uLightmap_, 2);
+        gl::Uniform1f(uInstanced_, 0.0f);
+        gl::Uniform1f(uAlphaCut_, 0.0f);
+        gl::Uniform1f(uGamma_, brightness_);
+        gl::Uniform1f(uFade_, 1.0f);
+    };
+    bindTerrainState();
 
     const Frustum frustum = extractFrustum(viewProj);
     lastViewProj_ = viewProj;
@@ -347,6 +355,7 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         // deferred, so the pack's own post chain treats them like the rest of the gbuffers.
         if (!packCloudVertices.empty()) iris_->drawClouds(cloudTexture_.id(), packCloudVertices.data(), packCloudVertices.size());
         iris_->runDeferred();
+        if (afterOpaque) afterOpaque();  // the entities: the pack's water goes over them, as the game's does
         gl::BindVertexArray(arenaVao_);
         gl::Enable(gl::BLEND);
         gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
@@ -415,6 +424,12 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
         drawRange(0, cutoutBegin);
         gl::Uniform1f(uAlphaCut_, 0.5f);
         drawRange(cutoutBegin, translucentBegin);
+        if (afterOpaque) {
+            afterOpaque();
+            bindTerrainState();
+            gl::BindVertexArray(arenaVaoInstanced_);
+            gl::Uniform1f(uInstanced_, 1.0f);
+        }
         gl::Enable(gl::BLEND);
         gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
         gl::DepthMask(gl::FALSE_);
@@ -465,6 +480,11 @@ void WorldRenderer::render(const Camera& camera, int framebufferWidth, int frame
                 gl::Uniform1f(uFade_, 1.0f);
                 gl::Disable(gl::BLEND);
             }
+        }
+        if (afterOpaque) {
+            afterOpaque();
+            bindTerrainState();
+            gl::BindVertexArray(arenaVao_);
         }
         gl::Enable(gl::BLEND);
         gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
@@ -1089,7 +1109,8 @@ void WorldRenderer::endFrame() {
     measureGpu(false);
 }
 
-void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture) {
+void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, const std::array<float, 3>& fogColor,
+                             const std::array<float, 2>& fogRange, const std::array<float, 2>& envFog) {
     const std::size_t quads = std::min(vertices.size() / 4, kMaxQuadsPerSection);
     if (quads == 0) return;
     if (heldVao_ == 0) {
@@ -1107,16 +1128,12 @@ void WorldRenderer::drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>&
     world_.use();
     gl::UniformMatrix4fv(uViewProj_, 1, 0, mvp.m.data());
     gl::Uniform3f(uOffset_, 0.0f, 0.0f, 0.0f);
-    gl::Uniform3f(uFogColor_, 0.0f, 0.0f, 0.0f);
-    gl::Uniform2f(uFogRange_, 1.0e6f, 2.0e6f);
-    gl::Uniform2f(uEnvFog_, 1.0e9f, 2.0e9f);
+    gl::Uniform3f(uFogColor_, fogColor[0], fogColor[1], fogColor[2]);
+    gl::Uniform2f(uFogRange_, fogRange[0], fogRange[1]);
+    gl::Uniform2f(uEnvFog_, envFog[0], envFog[1]);
     gl::Uniform1f(uGamma_, brightness_);
     gl::Uniform1f(uAlphaCut_, 0.1f);
-    if (heldTexture && models_.heldArray().id() != 0) {
-        models_.bindHeldTextures(0);
-    } else {
-        models_.bindTextures(0);
-    }
+    models_.bindTextures(0);
     gl::Uniform1i(uTex_, 0);
     gl::Uniform1i(uHeldLight_, 1);      // (the sampler must not share unit 0 with the block textures, used or not)
     gl::Uniform1f(uHeldOn_, 0.0f);      // the held item is lit by its own vertices, not by the volume (its positions are model space)

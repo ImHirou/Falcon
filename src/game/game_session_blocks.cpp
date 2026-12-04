@@ -360,7 +360,6 @@ void GameSession::interact(double dt, bool active) {
             if (freshPress) {
                 remote_->sendAttack(entity);
                 swingArm();
-                hand_.resetAttackStrength();
                 sinceAttack_ = 0;  // the cooldown starts over on the client too, like the server's answer
             }
             attack = false;
@@ -375,7 +374,6 @@ void GameSession::interact(double dt, bool active) {
             if (freshPress) {
                 attackMob(mob);
                 swingArm();
-                hand_.resetAttackStrength();
                 sinceAttack_ = 0;
             }
             attack = false;
@@ -443,7 +441,6 @@ void GameSession::interact(double dt, bool active) {
     if (attack && !target_ && breakCooldown_ <= 0.0) {  // a swing at the air: the attack cooldown starts over (Minecraft.startAttack, HitResult.Type.MISS)
         breakCooldown_ = kRepeatDelay;
         swingArm();
-        hand_.resetAttackStrength();
         sinceAttack_ = 0;
     }
     if (attack && !creative()) digSurvival(dt, freshPress);
@@ -454,7 +451,6 @@ void GameSession::interact(double dt, bool active) {
             if (mob >= 0) {
                 attackMob(mob);
                 swingArm(useOffHand);
-                hand_.resetAttackStrength();
                 sinceAttack_ = 0;
                 placeCooldown_ = kRepeatDelay;
                 return;

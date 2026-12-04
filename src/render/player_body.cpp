@@ -394,9 +394,9 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
     gl::Uniform3f(uLight_, pose.light[0], pose.light[1], pose.light[2]);
     gl::Uniform1i(uSkin_, 0);
     gl::Uniform1f(uHurt_, pose.hurt);
-    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, 0.0f, 0.0f, 0.0f);
-    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, 1.0e9f, 1.0e9f);
-    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, 1.0e9f, 1.0e9f);
+    if (uFogColor_ >= 0) gl::Uniform3f(uFogColor_, fogColor_[0], fogColor_[1], fogColor_[2]);
+    if (uFogRange_ >= 0) gl::Uniform2f(uFogRange_, fogRange_[0], fogRange_[1]);
+    if (uEnvFog_ >= 0) gl::Uniform2f(uEnvFog_, envFog_[0], envFog_[1]);
     gl::BindVertexArray(vao_);
     gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
     const auto draw = [&](const std::vector<Vertex>& list, const Texture2D& texture, float r, float g, float b) {

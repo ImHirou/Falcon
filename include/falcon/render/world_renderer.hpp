@@ -217,7 +217,7 @@ public:
     // A small model drawn on top of the world with the world's shader (the held item): `mvp` takes its 0..1 space to the screen.
     // `fogColor`/`fogRange`/`envFog`: the camera's fog, so a dropped item at the render distance or under water fades like the world
     // (the hand of a first-person view is at the camera, where the fog never reaches it anyway).
-    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, bool heldTexture, const std::array<float, 3>& fogColor = {0.0f, 0.0f, 0.0f},
+    void drawHeld(const Matrix4f& mvp, const std::vector<MeshVertex>& vertices, const std::array<float, 3>& fogColor = {0.0f, 0.0f, 0.0f},
                   const std::array<float, 2>& fogRange = {1.0e9f, 2.0e9f}, const std::array<float, 2>& envFog = {1.0e9f, 2.0e9f});
     // The view and projection of the last frame drawn (the world is drawn relative to the camera): for drawing other things in it.
     [[nodiscard]] const Matrix4f& viewProjection() const { return lastViewProj_; }

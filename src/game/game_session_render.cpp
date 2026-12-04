@@ -47,6 +47,11 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
     const double maxDistSq = maxDist * maxDist;
     const auto envFog = renderer_.envFog();
     const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
+    // The game fogs everything by the camera and not by what is being drawn (FogRenderer.setupFog is once a frame): a mob fades into
+    // the sky's horizon at the render distance, or into the water's colour when the player's eyes are under water, wherever the mob
+    // itself stands. Painting the fog black and the range as the dimension's fog left every mob out at the horizon black.
+    const std::array<float, 3> mobFogColor = renderer_.fogColor();
+    const std::array<float, 2> mobFogRange = renderer_.fogRange(fogEnd);
     for (const Mob& m : mobSim_->mobs()) {
         if ((m.dead() && m.deathTime >= 20) || !MobRenderer::supports(m.species->id)) continue;  // (the death fall is drawn for its second)
         const int cx = chunkOf(static_cast<int>(std::floor(m.x)));
@@ -70,17 +75,6 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
         int sky = 15, block = 0;
         renderer_.lightAtWithCarried(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1] + 1.0)), static_cast<int>(std::floor(pose.position[2])), sky, block);
         pose.light = entityLightColor(sky, block, static_cast<float>(services_.options.gamma));
-        const Block mobBlock = renderer_.level().block(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])));
-        const bool mobInWater = registry_->state(mobBlock).has(kStateWater);
-        std::array<float, 2> mobFogRange;
-        std::array<float, 3> mobFogColor;
-        if (mobInWater) {
-            mobFogRange = renderer_.waterFogRange();
-            mobFogColor = renderer_.waterFogColor();
-        } else {
-            mobFogRange = {fogEnd * 0.6f, fogEnd};
-            mobFogColor = {0.0f, 0.0f, 0.0f};
-        }
         mobs_->render(viewProj, camPos, m.species->id, pose, mobFogColor, mobFogRange, envFog);
     }
     std::vector<ItemEntity> fireballs;  // (a fireball is drawn as the item of the fire charge, a sprite: the game has a model of its own)
@@ -99,19 +93,8 @@ void GameSession::renderLocalMobs(const std::array<double, 3>& camPos) {
             int sky = 15, block = 0;
             renderer_.lightAtWithCarried(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])), sky, block);
             pose.light = entityLightColor(sky, block, static_cast<float>(services_.options.gamma));
-            const Block arrowBlock = renderer_.level().block(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1])), static_cast<int>(std::floor(pose.position[2])));
-            const bool arrowInWater = registry_->state(arrowBlock).has(kStateWater);
-            std::array<float, 2> arrowFogRange;
-            std::array<float, 3> arrowFogColor;
-            if (arrowInWater) {
-                arrowFogRange = renderer_.waterFogRange();
-                arrowFogColor = renderer_.waterFogColor();
-            } else {
-                arrowFogRange = {fogEnd * 0.6f, fogEnd};
-                arrowFogColor = {0.0f, 0.0f, 0.0f};
-            }
             if (p.stuck > 0) pose.bodyYaw = pose.headPitch = 0.0f;  // (an arrow in a block keeps where it was pointing: the velocity is gone, so it stands up; hide that)
-            if (p.stuck == 0) mobs_->render(viewProj, camPos, "arrow", pose, arrowFogColor, arrowFogRange, envFog);
+            if (p.stuck == 0) mobs_->render(viewProj, camPos, "arrow", pose, mobFogColor, mobFogRange, envFog);
         } else {
             const auto charge = itemRegistry().find("fire_charge");
             if (!charge) continue;
@@ -160,10 +143,15 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
     renderer_.setBlockTextureMipmaps(services_.options.mipmapLevels);
     renderer_.setChunkFade(services_.options.chunkSectionFadeInTime);
     setEntitySkyLight(skyNow.skyLightFactor, skyNow.skyLightColor, skyNow.ambient);
-    renderer_.render(cam, framebufferWidth, framebufferHeight, renderDistance());
-    if (ready_ && target_) renderer_.drawSelection(cam, framebufferWidth, framebufferHeight, target_->x, target_->y, target_->z);
-    if (ready_ && digPos_ && destroyStage(digProgress_) >= 0) renderer_.drawBreakOverlay(cam, framebufferWidth, framebufferHeight, (*digPos_)[0], (*digPos_)[1], (*digPos_)[2], destroyStage(digProgress_));
-    if (ready_) {
+    // The one fog of this frame: the water's when the eyes are under water, otherwise the sky's horizon out to the render distance.
+    // The hand and the body of a third-person view fade into it like the world does (renderLocalMobs takes the same fog).
+    const std::array<float, 3> cameraFogColor = renderer_.fogColor();
+    const std::array<float, 2> cameraFogRange = renderer_.fogRange(static_cast<float>(renderDistance()) * 16.0f);
+    hand_.setFog(cameraFogColor, cameraFogRange, renderer_.envFog());
+    // The game draws the entities after the solid and cutout terrain and before the translucent terrain: water then blends over a mob
+    // that is in it instead of the mob being painted on top of the water (and through it, from outside).
+    const auto drawEntities = [&] {
+        if (!ready_) return;
         const std::array<double, 3> camPos = {cam.x, cam.y, cam.z};
         hand_.renderGroundItems(renderer_, renderer_.viewProjection(), camPos, itemEntities_.items(), partialTick_);
         renderRemotePlayers(camPos);
@@ -249,6 +237,7 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
                 }
             }
             BodyHands hands;
+            body_->setFog(cameraFogColor, cameraFogRange, renderer_.envFog());
             body_->render(renderer_.viewProjection(), camPos, pose, &hands);
             if (hands.valid) {
                 // The selected item goes in the main arm (Main Hand option) and the offhand in the other, each with its own
@@ -258,7 +247,10 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
                 hand_.renderItemInHand(renderer_, renderer_.viewProjection(), inventory_.offhand(), mainRight ? hands.left : hands.right, mainRight, sky, block);
             }
         }
-    }
+    };
+    renderer_.render(cam, framebufferWidth, framebufferHeight, renderDistance(), drawEntities);
+    if (ready_ && target_) renderer_.drawSelection(cam, framebufferWidth, framebufferHeight, target_->x, target_->y, target_->z);
+    if (ready_ && digPos_ && destroyStage(digProgress_) >= 0) renderer_.drawBreakOverlay(cam, framebufferWidth, framebufferHeight, (*digPos_)[0], (*digPos_)[1], (*digPos_)[2], destroyStage(digProgress_));
     if (ready_ && (showHitboxes_ || showChunkBorders_)) renderer_.drawDebugLines(cam, framebufferWidth, framebufferHeight, debugGizmos());  // (after the entities: the lines are not drawn into the depth)
     if (ready_) renderModLevel(cam, framebufferWidth, framebufferHeight);  // what the mods draw in the level
     if (ready_ && perspective_ == 0 && !hudHidden_ && info_.gameType != 3 && !usingSpyglass_) {  // the hand (F1 hides it, and spectators have none; spyglass view hides hand)
@@ -283,17 +275,11 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
             frame.useRemaining = static_cast<float>(useTicksLeft_) - static_cast<float>(partialTick_) + 1.0f;
             frame.useOffhand = usedOffhand_;
         }
-        const auto envFog = renderer_.envFog();
-        const float fogEnd = static_cast<float>(renderDistance()) * 16.0f;
-        const bool handEyesInWater = player_.isUnderWater();
-        if (handEyesInWater) {
-            frame.fogRange = renderer_.waterFogRange();
-            frame.fogColor = renderer_.waterFogColor();
-        } else {
-            frame.fogRange = {fogEnd * 0.6f, fogEnd};
-            frame.fogColor = {0.0f, 0.0f, 0.0f};
-        }
-        frame.envFog = envFog;
+        // The hand is at the camera, so fog never reaches it: it fades into the same colour and span as the world anyway, as the
+        // game's own shader fog does, rather than into black.
+        frame.fogRange = cameraFogRange;
+        frame.fogColor = cameraFogColor;
+        frame.envFog = renderer_.envFog();
         hand_.render(renderer_, frame);        // The offhand item, in the other hand at the left of the screen (ItemInHandRenderer.renderHandsWithItems draws both hands).
         if (!inventory_.offhand().isEmpty()) hand_.render(renderer_, frame, &inventory_.offhand());
     }
