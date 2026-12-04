@@ -141,7 +141,7 @@ struct GameOptions {
     int weatherRadius = 10;
     // Levels of detail beyond the loaded chunks (render/lod_renderer.hpp). The detail is "LOD View Strength": 0 Low Detail, 1 Medium Detail, 2 Full Detail.
     bool lodsEnabled = true;              // (the Fancy preset, which is the default, has them)
-    int lodChunkRadius = 128;             // 64..8192 chunks
+    int lodChunkRadius = 128;             // kLodMinChunks..kLodMaxChunks (64 chunks to the whole world)
     int lodDetail = 1;
 
     // ---- video: the sky (the Sky page) ----

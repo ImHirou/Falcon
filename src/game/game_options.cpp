@@ -1,5 +1,7 @@
 #include "falcon/game/game_options.hpp"
 
+#include "falcon/render/lod_renderer.hpp"
+
 #include <sstream>
 
 namespace falcon {
@@ -247,7 +249,7 @@ void GameOptions::load(const OptionsFile& f) {
     maxAnisotropyBit = std::clamp(f.getInt("maxAnisotropyBit", maxAnisotropyBit), 1, 3);
     weatherRadius = std::clamp(f.getInt("weatherRadius", weatherRadius), 3, 10);
     lodsEnabled = f.getBool("lodsEnabled", lodsEnabled);
-    lodChunkRadius = std::clamp(f.getInt("lodChunkRadius", lodChunkRadius), 64, 8192);
+    lodChunkRadius = std::clamp(f.getInt("lodChunkRadius", lodChunkRadius), kLodMinChunks, kLodMaxChunks);
     lodDetail = std::clamp(f.getInt("lodDetail", lodDetail), 0, 2);
     skyEnabled = f.getBool("sky", skyEnabled);
     sunEnabled = f.getBool("sun", sunEnabled);
