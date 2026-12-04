@@ -98,3 +98,33 @@ a world run, 0.14 to 0.7 ms each: the driver keeps its own cache). What was: the
 streamed in each big upload was a `vkAllocateMemory` and a map a few frames later, again and again; p99 CPU per frame was 16 to 39 ms against OpenGL's 4 to 6. Chunks are
 now kept until they have been unused for about ten seconds: p99 5.2 ms. A thread for submitting and presenting was not added: with 2 ms of CPU against 4 ms of GPU per frame there
 is little to overlap, and presenting cannot be measured with a window that is never shown.
+## The LODs: making the distant world
+
+`--lod-bench <chunks>` times making every tile the quadtree wants for a radius, with no frame, no queue and no GPU (the columns read are the noise and the biome,
+and the quads are the greedy mesh of them), once on every core and once on one:
+
+| | before | after |
+|---|---|---|
+| 8000 chunks, 12 threads | 4.55 s | 2.74 s |
+| 8000 chunks, 1 thread | 18.16 s | 10.10 s |
+| the whole world (1 874 999 chunks), 12 threads | - | 4.88 s |
+
+Both cases make the same 1.63 M columns and 12.4 M vertices at 8000 chunks (1327 tiles); the whole world is 2375 tiles and 2.9 M columns, because past a few
+thousand blocks the cells are so wide that a level is a few dozen tiles.
+
+What was measured and changed (single thread, a column):
+
+* **The biome lookup was per column.** The game samples its biome noise every four blocks, so four by four columns share one answer; the LODs asked once a column
+  (the key used the sampling stride, which is 1 at the finest levels). Quantised to that four-block cell: 7.4 us a column to 4.8 in the corrected zone, and the
+  exact zone pays it once for sixteen columns. That alone took 18.16 s to 14.07 s.
+* **An exact height is 14 to 20 us a column** (a gallop through the density), the corrected one 4.8 and the interpolated one 2.8. The exact surface is now only
+  spent where a cell is two blocks across or less (the first ring of tiles, where a block of error would show against the chunks); further out the corrected surface
+  is the same picture for a quarter of the cost: 14.07 s to 10.10 s, and 920 k fewer exact columns.
+* **The corrected surface samples every eighth column instead of every fourth**: four times fewer exact probes for a correction that is interpolated anyway.
+* **All 24 levels are now allowed** (`kLodMaxLevels`), so a radius of the whole world (the top of the LOD Distance slider, past 8192 chunks) is a few thousand tiles
+  rather than an impossible number of 32 768-block ones.
+
+What the columns cannot get past: each one is the game's own terrain noise (a preliminary surface evaluation and a biome evaluation at the very least), which is
+about 2.8 us of arithmetic. 1.63 M columns is therefore about 4.6 s of one core whatever the book-keeping does; the rest is parallelism (4.1 of 6 cores at 8000
+chunks, the bands of a tile being handed out one at a time) and the tiles the camera has already got. A build is not hundreds of times faster; it is twice as fast,
+and the whole world is now a five-second job instead of one out of reach.
