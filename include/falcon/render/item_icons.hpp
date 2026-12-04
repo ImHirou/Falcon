@@ -127,6 +127,8 @@ private:
     std::unordered_map<std::string, Image> textures_;  // item textures, first animation frame
     std::optional<EntityPart> chestModel_;  // the game's chest model ("minecraft:chest#main"), read the first time a chest icon is made
     bool chestModelTried_ = false;
+    std::optional<EntityPart> tridentModel_;  // and its trident ("minecraft:trident#main"), for the trident's picture
+    bool tridentModelTried_ = false;
 
     // The background work.
     std::mutex queueMutex_;

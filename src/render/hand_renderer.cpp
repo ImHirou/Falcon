@@ -1,6 +1,7 @@
 #include "falcon/render/hand_renderer.hpp"
 
 #include "falcon/render/world_renderer.hpp"
+#include "falcon/util/log.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -343,7 +344,7 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
     };
     bool first = true;
     for (const IconPart& part : resolved.parts) {
-        if (!part.special.empty()) continue;  // drawn by code in the game: not held here
+        if (!part.special.empty() && part.special != "trident") continue;  // drawn by code in the game: not held here
         const auto info = models_.itemModelInfo(part.model);
         if (!info) continue;
         const std::vector<std::uint32_t> tints = part.tintsFor(stack.tintColor);  // (dyed leather, a potion with a colour: the stack's own)
@@ -357,45 +358,69 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
             if (!model.thirdLeft.present) model.thirdLeft = model.thirdRight;
             first = false;
         }
-        if (info->generated) {
+        if (part.special == "trident") {
+            // The held trident is the item definition's special "minecraft:trident": the game draws its entity model (the flat plate the
+            // thrown trident uses) with the entity trident texture, placed by the base model's display transforms like any held item. Entity
+            // models stand in the game's y-down entity space, so the plate is turned by 180 about its normal (y and z negated) to hold the
+            // prongs up.
+            if (!tridentEntity_) {
+                std::string error;
+                tridentEntity_ = loadEntityModel(models_.resources().dataRoot(), "minecraft:trident#main", error);
+                if (!tridentEntity_) falcon::log::line("held trident: %s\n", error.c_str());
+            }
+            if (tridentEntity_) {
+                const int layer = models_.layerFor("entity/trident/trident");
+                const auto addPart = [&](const auto& self, const EntityPart& p, float ox, float oy, float oz) -> void {
+                    const float px = ox + p.offset[0], py = oy + p.offset[1], pz = oz + p.offset[2];
+                    for (const EntityPolygon& poly : p.polygons) {
+                        ModelQuad q;
+                        q.layer = static_cast<std::uint16_t>(layer);
+                        q.cullFace = -1;
+                        q.shade = true;
+                        q.shadeFace = -1;
+                        const auto& n = poly.normal;
+                        int face = 5;  // north, the flat model's usual facing
+                        if (std::abs(n[0]) >= std::abs(n[1]) && std::abs(n[0]) >= std::abs(n[2])) face = n[0] > 0 ? 0 : 1;
+                        else if (std::abs(n[1]) >= std::abs(n[2])) face = n[1] > 0 ? 2 : 3;
+                        else if (std::abs(n[2]) >= 0.0f) face = n[2] > 0 ? 4 : 5;
+                        q.face = static_cast<std::uint8_t>(face);
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            q.pos[i] = {(poly.vertex[i][0] + px) / 16.0f, -(poly.vertex[i][1] + py) / 16.0f, -(poly.vertex[i][2] + pz) / 16.0f};
+                            q.uv[i] = {poly.vertex[i][3], poly.vertex[i][4]};
+                        }
+                        push(model.vertices, q.pos, q.uv, layer, 0xFFFFFFu, faceShade(face));
+                    }
+                    for (const EntityPart& c : p.children) self(self, c, px, py, pz);
+                };
+                addPart(addPart, *tridentEntity_, 0.0f, 0.0f, 0.0f);
+            }
+        } else if (info->generated) {
             // A flat item is its picture pushed out one pixel (ItemModelGenerator): a front and a back face, and a thin face
-            // at every pixel edge next to a transparent pixel. The picture faces +Z. Item sprites are drawn at their native
-            // resolution: a texture bigger than the block tile (a spear's 32 x 32 in-hand picture) is sampled from the
-            // held-item array instead of being downsized to the block tile, so the sprite stays sharp instead of becoming
-            // a jagged stick.
+            // at every pixel edge next to a transparent pixel. The picture faces +Z, and "firstperson_righthand" turning it by
+            // -90 about Y shows that picture to the player.
             constexpr float z0 = 7.5f / 16.0f, z1 = 8.5f / 16.0f;
             for (std::size_t li = 0; li < info->layers.size(); ++li) {
-                const auto held = models_.heldNativeLayer(info->layers[li]);
-                const Image& tile = held.heldTexture ? models_.heldNativeImage(static_cast<std::uint16_t>(held.layer))
-                                                     : models_.layerImage(static_cast<std::uint16_t>(held.layer));
+                const int layer = models_.layerFor(info->layers[li]);
+                const Image tile = models_.layerImage(static_cast<std::uint16_t>(layer));
                 const std::uint32_t rgb = li < tints.size() ? tints[li] : 0xFFFFFFu;
                 const int n = tile.width;
                 const float step = 1.0f / static_cast<float>(n);
-                const float uvScale = held.heldTexture ? static_cast<float>(n) / models_.heldTileSize() : 1.0f;
-                const auto scaled = [&](const std::array<std::array<float, 2>, 4>& uv) {
-                    std::array<std::array<float, 2>, 4> out;
-                    for (std::size_t i = 0; i < 4; ++i) out[i] = {{uv[i][0] * uvScale, uv[i][1] * uvScale}};
-                    return out;
-                };
-                push(model.vertices, {{{0, 1, z1}, {0, 0, z1}, {1, 0, z1}, {1, 1, z1}}},
-                     scaled({{{0, 0}, {0, 1}, {1, 1}, {1, 0}}}), held.layer, rgb, 0.9f);
-                push(model.vertices, {{{1, 1, z0}, {1, 0, z0}, {0, 0, z0}, {0, 1, z0}}},
-                     scaled({{{0, 0}, {0, 1}, {1, 1}, {1, 0}}}), held.layer, rgb, 0.9f);
+                push(model.vertices, {{{0, 1, z1}, {0, 0, z1}, {1, 0, z1}, {1, 1, z1}}}, {{{0, 0}, {0, 1}, {1, 1}, {1, 0}}}, layer, rgb, 0.9f);
+                push(model.vertices, {{{1, 1, z0}, {1, 0, z0}, {0, 0, z0}, {0, 1, z0}}}, {{{0, 0}, {0, 1}, {1, 1}, {1, 0}}}, layer, rgb, 0.9f);
                 const auto opaque = [&](int x, int y) { return x >= 0 && y >= 0 && x < n && y < tile.height && tile.alphaAt(x, y) > 25; };
                 for (int py = 0; py < tile.height; ++py) {
                     for (int px = 0; px < n; ++px) {
                         if (!opaque(px, py)) continue;
                         const float x0 = static_cast<float>(px) * step, x1 = x0 + step;
                         const float yTop = 1.0f - static_cast<float>(py) * step, yBottom = yTop - step;
-                        const float cu = (static_cast<float>(px) + 0.5f) * step * uvScale, cv = (static_cast<float>(py) + 0.5f) * step * uvScale;
+                        const float cu = (static_cast<float>(px) + 0.5f) * step, cv = (static_cast<float>(py) + 0.5f) * step;
                         const std::array<std::array<float, 2>, 4> centre = {{{cu, cv}, {cu, cv}, {cu, cv}, {cu, cv}}};
-                        if (!opaque(px - 1, py)) push(model.vertices, {{{x0, yTop, z0}, {x0, yBottom, z0}, {x0, yBottom, z1}, {x0, yTop, z1}}}, centre, held.layer, rgb, 0.7f);
-                        if (!opaque(px + 1, py)) push(model.vertices, {{{x1, yTop, z1}, {x1, yBottom, z1}, {x1, yBottom, z0}, {x1, yTop, z0}}}, centre, held.layer, rgb, 0.7f);
-                        if (!opaque(px, py - 1)) push(model.vertices, {{{x0, yTop, z0}, {x0, yTop, z1}, {x1, yTop, z1}, {x1, yTop, z0}}}, centre, held.layer, rgb, 1.0f);
-                        if (!opaque(px, py + 1)) push(model.vertices, {{{x0, yBottom, z1}, {x0, yBottom, z0}, {x1, yBottom, z0}, {x1, yBottom, z1}}}, centre, held.layer, rgb, 0.5f);
+                        if (!opaque(px - 1, py)) push(model.vertices, {{{x0, yTop, z0}, {x0, yBottom, z0}, {x0, yBottom, z1}, {x0, yTop, z1}}}, centre, layer, rgb, 0.7f);
+                        if (!opaque(px + 1, py)) push(model.vertices, {{{x1, yTop, z1}, {x1, yBottom, z1}, {x1, yBottom, z0}, {x1, yTop, z0}}}, centre, layer, rgb, 0.7f);
+                        if (!opaque(px, py - 1)) push(model.vertices, {{{x0, yTop, z0}, {x0, yTop, z1}, {x1, yTop, z1}, {x1, yTop, z0}}}, centre, layer, rgb, 1.0f);
+                        if (!opaque(px, py + 1)) push(model.vertices, {{{x0, yBottom, z1}, {x0, yBottom, z0}, {x1, yBottom, z0}, {x1, yBottom, z1}}}, centre, layer, rgb, 0.5f);
                     }
                 }
-                model.heldTexture = model.heldTexture || held.heldTexture;
             }
         } else if (info->quads) {
             for (const ModelQuad& q : *info->quads) {
@@ -564,7 +589,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
         v.sky = static_cast<std::uint8_t>(frame.sky * 17);
         v.block = static_cast<std::uint8_t>(frame.block * 17);
     }
-    world.drawHeld(mvp, vertices, model.heldTexture);
+    world.drawHeld(mvp, vertices);
     if (frame.preserveDepth) gl::DepthRange(0.0, 1.0);
 }
 
@@ -621,7 +646,7 @@ void HandRenderer::renderGroundItems(WorldRenderer& world, const Matrix4f& viewP
             const double oy = i == 0 ? 0.0 : (static_cast<double>(hashUnit(e.id, i * 3 + 1)) * 2.0 - 1.0) * 0.05;
             const double oz = i == 0 ? 0.0 : (static_cast<double>(hashUnit(e.id, i * 3 + 2)) * 2.0 - 1.0) * 0.15;
             const M4 pose = base * translate(ox, oy, oz) * applyTransform(ground, false) * translate(-0.5, -0.5, -0.5);
-            world.drawHeld(viewProj * pose.toFloat(), vertices, model.heldTexture);
+            world.drawHeld(viewProj * pose.toFloat(), vertices, fogColor_, fogRange_, envFog_);
         }
     }
 }
@@ -651,7 +676,7 @@ void HandRenderer::renderItemInHand(WorldRenderer& world, const Matrix4f& viewPr
         v.sky = static_cast<std::uint8_t>(sky * 17);
         v.block = static_cast<std::uint8_t>(block * 17);
     }
-    world.drawHeld(viewProj * pose.toFloat(), vertices, model.heldTexture);
+    world.drawHeld(viewProj * pose.toFloat(), vertices, fogColor_, fogRange_, envFog_);
     gl::FrontFace(gl::CCW);
 }
 
@@ -685,7 +710,7 @@ void HandRenderer::renderBlockEntities(WorldRenderer& world, const Matrix4f& vie
         const HeldModel& model = modelFor(ItemStack(item, 1));
         if (model.empty) continue;
         const M4 pose = translate(px - 0.5 - cam[0], py - cam[1], pz - 0.5 - cam[2]);
-        world.drawHeld(viewProj * pose.toFloat(), lit(model.vertices, px, py, pz), false);
+        world.drawHeld(viewProj * pose.toFloat(), lit(model.vertices, px, py, pz), fogColor_, fogRange_, envFog_);
     }
     static const auto tntItem = itemRegistry().find("tnt");
     if (!tnt.empty() && tntItem) {
@@ -717,7 +742,7 @@ void HandRenderer::renderBlockEntities(WorldRenderer& world, const Matrix4f& vie
                 }
             }
             const M4 pose = translate(px - cam[0], py + 0.5 - cam[1], pz - cam[2]) * scaleBy(scale, scale, scale) * translate(-0.5, -0.5, -0.5);
-            world.drawHeld(viewProj * pose.toFloat(), vertices, false);
+            world.drawHeld(viewProj * pose.toFloat(), vertices, fogColor_, fogRange_, envFog_);
         }
     }
 }

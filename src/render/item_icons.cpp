@@ -669,6 +669,44 @@ ItemIcons::Rendered ItemIcons::renderPart(const IconPart& part, int size, int st
                 return r;
             }
         }
+        // The trident: TridentSpecialRenderer draws the entity model itself, so its picture is that model with its own texture, placed by
+        // the item's "gui" display transform (the same way the chest's picture is made).
+        if (part.special == "trident") {
+            if (!tridentModelTried_) {
+                tridentModelTried_ = true;
+                std::string error;
+                tridentModel_ = loadEntityModel(models_.resources().dataRoot(), "minecraft:trident#main", error);
+                if (!tridentModel_) falcon::log::line("trident icon: %s\n", error.c_str());
+            }
+            const std::string textureName = "entity/trident/trident";
+            auto it = textures_.find(textureName);
+            if (it == textures_.end()) {
+                Image image;
+                if (const auto bytes = models_.resources().readBytes(ResourceLocation("minecraft", "textures/" + textureName + ".png"))) {
+                    if (auto decoded = decodePng(*bytes); decoded && !decoded->empty()) image = firstFrame(*decoded);
+                }
+                it = textures_.emplace(textureName, std::move(image)).first;
+            }
+            if (tridentModel_ && !it->second.empty()) {
+                std::vector<ModelQuad> quads;
+                const auto addPart = [&](const auto& self, const EntityPart& p, float ox, float oy, float oz) -> void {
+                    const float px = ox + p.offset[0], py = oy + p.offset[1], pz = oz + p.offset[2];
+                    for (const EntityPolygon& poly : p.polygons) {
+                        ModelQuad q;
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            q.pos[i] = {(poly.vertex[i][0] + px) / 16.0f, -(poly.vertex[i][1] + py) / 16.0f, -(poly.vertex[i][2] + pz) / 16.0f};
+                            q.uv[i] = {poly.vertex[i][3], poly.vertex[i][4]};
+                        }
+                        quads.push_back(q);
+                    }
+                    for (const EntityPart& c : p.children) self(self, c, px, py, pz);
+                };
+                addPart(addPart, *tridentModel_, 0.0f, 0.0f, 0.0f);
+                r.kind = "entity";
+                r.image = rasterize(models_, quads, info->display.count("gui") != 0 ? info->display.at("gui") : defaultGui(), true, {}, size, &it->second);
+                return r;
+            }
+        }
         // A model the game draws with code (or one without any geometry): a stand-in picture.
         r.kind = "stand-in";
         if (part.special == "banner") {

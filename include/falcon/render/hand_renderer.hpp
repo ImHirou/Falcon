@@ -61,6 +61,14 @@ public:
     HandRenderer(const HandRenderer&) = delete;
     HandRenderer& operator=(const HandRenderer&) = delete;
 
+    // The fog the camera is in (world_renderer.hpp fogColor() and fogRange()): the items lying in the world, the falling blocks and
+    // the TNT fade into it as the world does, and so do the items in a third-person hand. The first-person hand carries its own fog
+    // in the HandFrame. Call every frame; no fog by default.
+    void setFog(const std::array<float, 3>& color, const std::array<float, 2>& range, const std::array<float, 2>& envFog) {
+        fogColor_ = color;
+        fogRange_ = range;
+        envFog_ = envFog;
+    }
     // Once per game tick, with both hands and the view angles.
     void tick(const ItemStack& held, const ItemStack& offhand, float yaw, float pitch);
     // An attack, a block broken or placed: starts the swing of that hand (a swing already past its middle restarts).
@@ -96,7 +104,6 @@ private:
         DisplayTransform thirdRight;  // in the right hand of the player seen from outside
         DisplayTransform thirdLeft;   // and in the left
         bool empty = true;
-        bool heldTexture = false;     // true: sample from the held-item array (native-resolution flat item picture)
     };
     const HeldModel& modelFor(const ItemStack& stack);
     HeldModel buildHeldModel(const ItemStack& stack);
@@ -115,6 +122,10 @@ private:
     gl::GLint uFogColor_ = -1, uFogRange_ = -1, uEnvFog_ = -1;
     gl::GLuint armVao_ = 0, armVbo_ = 0;
     std::unordered_map<std::string, HeldModel> heldModels_;
+    std::optional<EntityPart> tridentEntity_;  // the held trident's entity model (the game draws it with code)
+    std::array<float, 3> fogColor_ = {0.0f, 0.0f, 0.0f};
+    std::array<float, 2> fogRange_ = {1.0e9f, 1.0e9f};
+    std::array<float, 2> envFog_ = {1.0e9f, 1.0e9f};
 
     // The animation state, as the game's.
     ItemStack shown_;                 // the stack being drawn (the old one until it has been lowered)
