@@ -40,7 +40,7 @@ What a singleplayer world does beyond its terrain, how it is built, and what was
 - A dimension is an `OverworldGenerator` built from `noise_settings/nether.json` or `end.json` (the generator now takes any min_y and height inside the world, a lava or air default fluid, and
   the Nether's and the End's biome sources: five points on two noises, and `TheEndBiomeSource`). The End needed three new density functions, `distance_to_point`, `slice` and
   `end_outer_islands` (the outer islands' simplex noise is the game's, from a legacy random source with 17292 values skipped).
-  The settings of both say `legacy_random_source: true`, and `RandomState` follows what 26.3 does then (read from its bytecode): the positional factory is `LegacyRandomSource(seed).forkPositional()`,
+  The settings of both say `legacy_random_source: true`, and the random state follows the same rule: the positional factory is `LegacyRandomSource(seed).forkPositional()`,
   named noises and the surface rules' random factories come from it by the name's hash, the old blended noise draws from `LegacyRandomSource(seed)`, and the Nether's temperature and
   vegetation noises are made the old way (`LegacyFbmInitializer`: one Perlin per octave from the same source, 262 values skipped for an unused octave) from `LegacyRandomSource(seed)` and
   `(seed + 1)`. So the terrain, the surface and the biomes of both are meant to be the game's own for a seed. **That is not checked against the real game**: the Overworld's is (the chunk
