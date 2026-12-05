@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <unordered_set>
 #include <utility>
@@ -30,8 +31,8 @@ bool contains(const std::string& s, const char* part) { return s.find(part) != s
 
 Block Decorator::named(const char* text) const { return registry_.parse(text).value_or(Block::Air); }
 
-Decorator::Decorator(const worldgen::OverworldGenerator& generator, const BlockRegistry& registry, std::int64_t seed)
-    : generator_(generator), registry_(registry), seed_(seed) {
+Decorator::Decorator(const worldgen::OverworldGenerator& generator, const BlockRegistry& registry, std::int64_t seed, std::filesystem::path dataRoot)
+    : generator_(generator), registry_(registry), seed_(seed), structures_(std::move(dataRoot), generator, registry, seed) {
     Blocks& b = b_;
     b.oakLog = named("oak_log[axis=y]");
     b.oakLeaves = named("oak_leaves[persistent=true]");
@@ -618,6 +619,9 @@ void Decorator::decorate(Chunk& chunk, int chunkX, int chunkZ, const worldgen::C
         }
         chunk.sections[static_cast<std::size_t>(sy)] = builder.build();
     }
+
+    // ---- the buildings, last: a pyramid clears the grass and trees where it stands ----
+    structures_.decorate(chunk, chunkX, chunkZ);
 }
 
 }  // namespace falcon

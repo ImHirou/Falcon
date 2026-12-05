@@ -2,10 +2,12 @@
 
 #include "falcon/world/block_registry.hpp"
 #include "falcon/world/chunk.hpp"
+#include "falcon/world/structures.hpp"
 #include "falcon/worldgen/lod_surface.hpp"
 #include "falcon/worldgen/overworld_generator.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,7 +24,7 @@ namespace falcon {
 // draws the parts of its neighbours' trees that reach into it.
 class Decorator {
 public:
-    Decorator(const worldgen::OverworldGenerator& generator, const BlockRegistry& registry, std::int64_t seed);
+    Decorator(const worldgen::OverworldGenerator& generator, const BlockRegistry& registry, std::int64_t seed, std::filesystem::path dataRoot = {});
 
     // What a biome grows, for the far levels of detail (worldgen/lod_surface.hpp), which draw forests without making a tree: how many trees a chunk of it has, the kind of the
     // commonest (0 none, 1 oak, 2 birch, 3 spruce, 4 acacia, 5 jungle, 6 cherry, 7 dark oak) and how tall such a tree usually is.
@@ -61,6 +63,7 @@ private:
     const worldgen::OverworldGenerator& generator_;
     const BlockRegistry& registry_;
     std::int64_t seed_;
+    Structures structures_;  // the buildings on the ground (after the plants, so they clear them)
     std::vector<Profile> profiles_;  // by biome id
     struct Blocks {
         Block oakLog, oakLeaves, birchLog, birchLeaves, spruceLog, spruceLeaves, acaciaLog, acaciaLeaves, jungleLog, jungleLeaves,

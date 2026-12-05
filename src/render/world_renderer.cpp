@@ -308,7 +308,7 @@ WorldRenderer::WorldRenderer(BlockModels& models, std::int64_t seed, TerrainStyl
     : models_(models),
       generator_(seed, style),
       overworld_(std::move(overworld)),
-      decorator_(overworld_ ? std::make_shared<Decorator>(*overworld_, models.registry(), seed) : nullptr),
+      decorator_(overworld_ ? std::make_shared<Decorator>(*overworld_, models.registry(), seed, models.resources().dataRoot()) : nullptr),
       world_("world", worldShaderSource(kWorldVertexBody).c_str(), worldShaderSource(kWorldFragmentBody).c_str()),
       sky_("sky", kSkyVertex, kSkyFragment),
       lines_("lines", kLineVertex, kLineFragment),

@@ -249,7 +249,7 @@ int runVanillaCompare(const ResourceManager& resources, const fs::path& gameData
         std::printf("[compare] generator: %s\n", error.c_str());
         return 1;
     }
-    Decorator decorator(*generator, *registry, info->seed);
+    Decorator decorator(*generator, *registry, info->seed, gameDataDir);
 
     // The spawns.
     const auto ours = generator->findSpawn();

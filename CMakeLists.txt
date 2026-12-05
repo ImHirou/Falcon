@@ -383,6 +383,7 @@ add_library(falcon_core
     src/world/chunk.cpp
     src/world/light.cpp
     src/world/decoration.cpp
+    src/world/structures.cpp
     src/world/terrain.cpp
     src/world/mesher.cpp
     src/world/level_info.cpp
