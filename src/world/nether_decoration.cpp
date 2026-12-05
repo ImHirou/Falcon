@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 #include <numeric>
 
 namespace falcon {
@@ -123,6 +125,8 @@ NetherDecorator::NetherDecorator(const worldgen::OverworldGenerator& generator, 
     b_.bedrock = find("bedrock");
     b_.ironBars = find("iron_bars");
     b_.endStone = find("end_stone");
+    b_.chorusPlant = find("chorus_plant");
+    b_.chorusFlower = find("chorus_flower");
     spikes_ = endSpikes(seed);
 }
 
@@ -135,7 +139,56 @@ void NetherDecorator::decorate(Chunk& chunk, int chunkX, int chunkZ, const world
         for (const EndSpike& s : spikes_) {
             if (s.centerX + s.radius + 3 >= x0 && s.centerX - s.radius - 3 <= x0 + 15 && s.centerZ + s.radius + 3 >= z0 && s.centerZ - s.radius - 3 <= z0 + 15) any = true;
         }
-        if (!any) return;
+        // ---- the End: chorus plants on the islands out beyond the middle one ----
+        // (the game grows none near the middle: they start on the small islands, 256 blocks out and further)
+        const auto chorus = [&]() {
+            if (b_.chorusPlant == Block::Air) return;
+            const int centreX = x0 + 8, centreZ = z0 + 8;
+            if (centreX * centreX + centreZ * centreZ <= 256 * 256) return;
+            const int topY = kMinY + kSectionCount * 16;
+            std::map<int, std::vector<Block>> sections;  // section index -> its blocks, made when a column is read
+            std::set<int> dirty;
+            const auto section = [&](int y) -> std::vector<Block>& {
+                const int sy = (y - kMinY) / 16;
+                const auto it = sections.find(sy);
+                if (it != sections.end()) return it->second;
+                std::vector<Block> cells(static_cast<std::size_t>(kSectionVolume), Block::Air);
+                if (sy >= 0 && sy < kSectionCount) {
+                    if (const SectionPtr& sec = chunk.sections[static_cast<std::size_t>(sy)]) sec->decode(cells.data());
+                }
+                return sections.emplace(sy, std::move(cells)).first->second;
+            };
+            // A reference to one block of the chunk, in section coordinates.
+            const auto at = [&](int lx, int y, int lz) -> Block& {
+                const int sy = (y - kMinY) / 16;
+                std::vector<Block>& cells = section(y);
+                return cells[static_cast<std::size_t>(((y - (kMinY + sy * 16)) << 8) | (lz << 4) | lx)];
+            };
+            const auto put = [&](int lx, int y, int lz, Block block) {
+                at(lx, y, lz) = block;
+                dirty.insert((y - kMinY) / 16);
+            };
+            Rng r{mix64(static_cast<std::uint64_t>(seed_) ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(chunkX)) << 32 | static_cast<std::uint32_t>(chunkZ)) ^ 0x5A5A5A5AULL)};
+
+            for (int i = 0; i < 8; ++i) {
+                const int lx = r.between(1, 14), lz = r.between(1, 14);
+                const int y = generator_.surfaceHeightAt(x0 + lx, z0 + lz);
+                if (y < kMinY + 2 || y >= topY - 30) continue;
+                if (at(lx, y, lz) != b_.endStone || at(lx, y + 1, lz) != Block::Air) continue;
+                const int height = r.between(2, 5);
+                for (int k = 1; k <= height; ++k) put(lx, y + k, lz, b_.chorusPlant);
+                put(lx, y + height + 1, lz, b_.chorusFlower);
+            }
+            for (const int sy : dirty) {
+                SectionBuilder builder;
+                std::copy(sections.at(sy).begin(), sections.at(sy).end(), builder.raw().begin());
+                chunk.sections[static_cast<std::size_t>(sy)] = builder.build();
+            }
+        };
+        if (!any) {
+            chorus();
+            return;
+        }
         for (int sy = 0; sy < kSectionCount; ++sy) {
             const int yBase = kMinY + sy * 16;
             if (yBase < 0 || yBase >= 128 + 16 * 4) continue;  // (only up to the tops of the pillars)
@@ -175,6 +228,7 @@ void NetherDecorator::decorate(Chunk& chunk, int chunkX, int chunkZ, const world
             }
             if (changed) chunk.sections[static_cast<std::size_t>(sy)] = builder.build();
         }
+        chorus();
         return;
     }
 

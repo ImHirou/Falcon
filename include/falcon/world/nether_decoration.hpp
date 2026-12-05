@@ -31,7 +31,8 @@ public:
 private:
     struct Blocks {
         Block air, netherrack, glowstone, quartzOre, goldOre, magma, fire, soulFire, brownMushroom, redMushroom, crimsonRoots, warpedRoots, crimsonFungus, warpedFungus, sprouts, crimsonStem,
-            warpedStem, wartBlock, warpedWartBlock, shroomlight, weepingVines, twistingVines, basalt, crimsonNylium, warpedNylium, soulSand, soulSoil, lava, obsidian, bedrock, ironBars, endStone;
+            warpedStem, wartBlock, warpedWartBlock, shroomlight, weepingVines, twistingVines, basalt, crimsonNylium, warpedNylium, soulSand, soulSoil, lava, obsidian, bedrock, ironBars, endStone,
+            chorusPlant, chorusFlower;
     };
     const worldgen::OverworldGenerator& generator_;
     const BlockRegistry& registry_;
