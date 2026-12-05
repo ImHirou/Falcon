@@ -126,11 +126,23 @@ void naturalUv(int face, double x, double y, double z, double& u, double& v) {
 
 std::int16_t q(double v) { return static_cast<std::int16_t>(std::lround(v * kMeshScale)); }
 
+// A position, quantized to the section's 1/1024 block. A model's 0.001- or 0.002-unit offsets (the thin caps of bars, the underside
+// of a snow layer) are far below one unit, so rounding would put them exactly on the block's boundary, coplanar with the face next
+// to them: they z-fight. A coordinate that is not exactly on a block boundary but rounds to one is kept one unit away from it.
+std::int16_t qPos(double v) {
+    const double scaled = v * kMeshScale;
+    const long long rounded = std::llround(scaled);
+    const bool onBlockEdge = rounded % kMeshScale == 0;
+    const bool exactlyThere = std::abs(scaled - static_cast<double>(rounded)) < 1e-9;
+    const long long nudged = onBlockEdge && !exactlyThere ? rounded + (scaled > static_cast<double>(rounded) ? 1 : -1) : rounded;
+    return static_cast<std::int16_t>(nudged);
+}
+
 MeshVertex makeVertex(double x, double y, double z, int layer, double u, double v, std::uint32_t rgb, float shade, int sky = 255, int blockLight = 0) {  // sky and blockLight 0..255
     MeshVertex m{};
-    m.x = q(x);
-    m.y = q(y);
-    m.z = q(z);
+    m.x = qPos(x);
+    m.y = qPos(y);
+    m.z = qPos(z);
     m.layer = static_cast<std::int16_t>(layer);
     m.u = q(u);
     m.v = q(v);
