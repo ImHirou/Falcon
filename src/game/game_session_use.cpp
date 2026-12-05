@@ -78,6 +78,11 @@ void GameSession::completeUsingItem() {
         vitals_.saturation = std::clamp(vitals_.saturation + food->saturation, 0.0f, static_cast<float>(vitals_.food));
         playWorldSound("entity.player.burp", SoundSource::Players, 0.5f, 0.9f + randomFloat() * 0.1f);
     }
+    // A chorus fruit does not fill the player up so much as take them somewhere else: sixteen tries, each up to eight blocks away in
+    // every direction, and the first place where the body fits (two blocks of room, ground within reach, chunks that are there) wins.
+    if (!remote_ && type.name == "chorus_fruit" && teleportLikeChorusFruit()) {
+        playWorldSound("item.chorus_fruit.teleport", SoundSource::Players, 1.0f, 0.9f + randomFloat() * 0.2f);
+    }
     if (!creative()) {
         held.shrink(1);
         const auto remainder = type.useRemainder.empty() ? std::nullopt : itemRegistry().find(type.useRemainder);
@@ -89,6 +94,26 @@ void GameSession::completeUsingItem() {
         }
     }
     stopUsingItem();
+}
+
+bool GameSession::teleportLikeChorusFruit() {
+    const auto solid = [this](int x, int y, int z) { return registry_->state(renderer_.level().block(x, y, z)).has(kStateFullCollision); };
+    for (int i = 0; i < 16; ++i) {
+        const double tx = player_.x + (randomFloat() * 2.0 - 1.0) * 8.0;
+        const double ty = player_.y + (randomFloat() * 2.0 - 1.0) * 8.0;
+        const double tz = player_.z + (randomFloat() * 2.0 - 1.0) * 8.0;
+        const int bx = static_cast<int>(std::floor(tx)), by = static_cast<int>(std::floor(ty)), bz = static_cast<int>(std::floor(tz));
+        // Only into chunks that are already made, with room for the two blocks of the body and a block to stand on: a jump into the
+        // End's void or into rock would be a way to die that the fruit is not supposed to offer.
+        if (!renderer_.sectionReady(bx, by, bz) || !renderer_.sectionReady(bx, by + 1, bz)) continue;
+        if (solid(bx, by, bz) || solid(bx, by + 1, bz) || !solid(bx, by - 1, bz)) continue;
+        player_.setPosition(tx, ty, tz);
+        player_.vx = player_.vy = player_.vz = 0.0;
+        player_.fallDistance = 0.0;
+        if (physics_) physics_->reset();
+        return true;
+    }
+    return false;
 }
 
 }  // namespace falcon
