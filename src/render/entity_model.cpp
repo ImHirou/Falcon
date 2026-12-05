@@ -10,9 +10,12 @@ namespace falcon {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
+// A part anywhere under this one, not only a direct child: the game's models nest (the dragon's wings hang off its body, a biped's
+// arms and legs off the body too), so a search of the first level only finds the head of a dragon and nothing that moves with the body.
 EntityPart* EntityPart::find(const std::string& childName) {
     for (EntityPart& c : children) {
         if (c.name == childName) return &c;
+        if (EntityPart* found = c.find(childName)) return found;
     }
     return nullptr;
 }
