@@ -11,10 +11,10 @@ inline constexpr float kDegToRad = kPi / 180.0f;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// Mth.clampedMap: map `value` from [inMin, inMax] to [outMin, outMax], clamped.
+// Map `value` from [inMin, inMax] to [outMin, outMax], clamped.
 [[nodiscard]] float clampedMap(float value, float inMin, float inMax, float outMin, float outMax);
 
-// Mth.wrapDegrees: wrap an angle into [-180, 180).
+// Wrap an angle into [-180, 180).
 [[nodiscard]] float wrapDegrees(float degrees);
 
 // 4x4 matrix, column-major (OpenGL layout).

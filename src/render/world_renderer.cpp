@@ -494,7 +494,7 @@ void WorldRenderer::setBlockTextureMipmaps(int levels) {
 
 void WorldRenderer::spawnBlockBits(int x, int y, int z, Block block, int count) {
     if (count <= 0) return;
-    // ClientLevel.addDestroyBlockEffect: a TerrainParticle for every quarter-block cell of the block's shape (a full cube is 4 x 4 x 4, 64 of
+    // A broken block's particles: one for every quarter-block cell of the block's shape (a full cube is 4 x 4 x 4, 64 of
     // them), set off away from the middle by its own offset, and made of the model's "particle" picture - a grass block throws dirt, a log
     // throws its bark - not of the block's top face or its name.
     const float layer = static_cast<float>(models_.render(block).particleLayer);

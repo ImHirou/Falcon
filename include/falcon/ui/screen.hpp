@@ -84,7 +84,7 @@ public:
     // True while the screen wants every key for itself (the chat box: the hide-GUI key is typing there), so the client keeps that key out of it.
     [[nodiscard]] virtual bool wantsAllKeys() const { return false; }
     // True while the screen is waiting for a key to bind (the Key Binds screen): then even F11 and F2 are the key being bound. Everywhere else, chat included, they work
-    // (Minecraft.handleGlobalKeyPress runs before any screen hears a key).
+    // (the game handles global keys before any screen hears them).
     [[nodiscard]] virtual bool bindingKey() const { return false; }
     // True for a screen drawn over a world that keeps running behind it (the inventory): the game goes on ticking while it is open,
     // only the player cannot steer. Menus that pause the game (every other screen) leave it false.

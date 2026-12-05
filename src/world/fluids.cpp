@@ -270,7 +270,7 @@ void FluidSimulator::spread(const Level& level, const SetBlock& setBlock, const 
     const Pos below{p.x, p.y - 1, p.z};
     const Block belowBlock = blockAt(level, below);
     const Water belowWater = fluidAt(belowBlock);
-    if (lava_ && waterAt(belowBlock).water) {  // LavaFluid.spreadTo: lava that runs down onto water turns it to stone
+    if (lava_ && waterAt(belowBlock).water) {  // Lava that runs down onto water turns it to stone
         if (setBlock(below.x, below.y, below.z, commonBlocks().stone)) {
             ++changes;
             if (fizz_) fizz_(below.x, below.y, below.z);

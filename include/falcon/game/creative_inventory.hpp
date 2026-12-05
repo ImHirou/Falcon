@@ -16,7 +16,7 @@ public:
     [[nodiscard]] bool mayPlace(const ItemStack&) const override { return false; }
 };
 
-// CreativeModeInventoryScreen.ItemPickerMenu: the 9 x 5 slots that show the tab's items (scrolled by rows) and the 9 hotbar
+// The 9 x 5 slots that show the tab's items (scrolled by rows) and the 9 hotbar
 // slots under them.
 class CreativePickerMenu final : public ContainerMenu {
 public:

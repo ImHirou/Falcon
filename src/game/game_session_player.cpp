@@ -128,8 +128,8 @@ void GameSession::tickPlayer(double seconds, bool steering) {
         if (ready_ && redstone_) redstone_->tick();
         if (ready_) tickContainers();
         if (ready_) tickMods();
-        // Minecraft.runTick: ServerboundClientTickEndPacket goes out at the end of the tick, after the level has ticked, not with
-        // the movement (LocalPlayer.sendChanges, which comes before ClientLevel.tick). It is not held back until the world has
+        // the end-of-tick packet goes out at the end of the tick, after the level has ticked, not with
+        // the movement (which is sent before the level ticks). It is not held back until the world has
         // loaded, as the movement is.
         if (remote_ && remote_->inPlay()) remote_->sendTickEnd();
     }
@@ -284,7 +284,7 @@ void GameSession::footsteps(bool sneakKey) {
     const bool onFoot = (player_.onGround || (player_.sneaking && player_.y == player_.yo)) && !player_.isSwimming();
     if (onFoot) {
         stepClock_.played();
-        if (player_.inWater) {  // Player.playStepSound: waterSwimSound, then the muffled step
+        if (player_.inWater) {  // WaterSwimSound, then the muffled step
             const float volume = std::min(1.0f, std::sqrt(static_cast<float>(player_.vx * player_.vx * 0.2 + player_.vy * player_.vy + player_.vz * player_.vz * 0.2)) * 0.4f);
             playWorldSound("entity.player.swim", SoundSource::Players, volume, 1.0f + (randomFloat() - randomFloat()) * 0.4f);
             const SoundMix mix = mutedStepMix(type.soundVolume, type.soundPitch);
@@ -307,13 +307,13 @@ void GameSession::footsteps(bool sneakKey) {
     }
 }
 
-// Entity.doWaterSplashEffect: the harder it came down, the louder the splash (and the bigger one from 1.25 blocks a tick).
+// The harder it came down, the louder the splash (and the bigger one from 1.25 blocks a tick).
 void GameSession::splash(double vx, double vy, double vz) {
     const float volume = std::min(1.0f, std::sqrt(static_cast<float>(vx * vx * 0.2 + vy * vy + vz * vz * 0.2)) * 0.2f);
     playWorldSound(volume < 0.25f ? "entity.player.splash" : "entity.player.splash.high_speed", SoundSource::Players, volume, 1.0f + (randomFloat() - randomFloat()) * 0.4f);
 }
 
-// LivingEntity.causeFallDamage: the cry for the size of the fall, the block's fall sound, then the hurt itself.
+// The cry for the size of the fall, the block's fall sound, then the hurt itself.
 void GameSession::fallDamage(int damage) {
     if (!gameRuleOn("fall_damage")) return;
     playWorldSound(fallDamageEvent(damage), SoundSource::Players, 1.0f, 1.0f);
@@ -354,7 +354,7 @@ bool GameSession::hurt(float amount, bool bypassCooldown, bool bypassArmor) {
         }
     }
     float applied = amount;
-    if (!bypassCooldown && invulnerableTime_ > 10) {  // LivingEntity.hurtServer: in the half second after a hit only a stronger one counts, for the difference
+    if (!bypassCooldown && invulnerableTime_ > 10) {  // In the half second after a hit only a stronger one counts, for the difference
         if (amount <= lastHurt_) return false;
         applied = amount - lastHurt_;
         lastHurt_ = amount;
@@ -471,7 +471,7 @@ void GameSession::respawn() {
     if (dimension_ != 0) travelTo(0, spawn_[0], spawn_[1], spawn_[2], false);  // (home: the Overworld)
 }
 
-// LivingEntity.baseTick: with the eyes under water a player who can drown loses a point of air a tick; at -20 the air is reset to 0 and the player takes 2 damage (through armor), and again
+// With the eyes under water a player who can drown loses a point of air a tick; at -20 the air is reset to 0 and the player takes 2 damage (through armor), and again
 // every second after that. Out of the water the air comes back, 4 a tick, up to 300.
 void GameSession::tickAir() {
     constexpr int kMaxAir = 300;
@@ -490,7 +490,7 @@ void GameSession::causeExhaustion(float amount) {
     if (survivalBars() && !dead_ && !remote_) exhaustion_ += amount;
 }
 
-// The part of a game tick that is about health: the protection and the tilt run down, then FoodData.tick (read from 26.3's bytecode): what the player does tires them (exhaustion: jumping,
+// The part of a game tick that is about health: the protection and the tilt run down, then the way food is spent: what the player does tires them (exhaustion: jumping,
 // sprinting, swimming, mining, hitting, being hurt), and every 4 of it takes a point of saturation, then of food. A player with a full food bar and some saturation left heals fast (a sixth of
 // the saturation, up to a whole heart, every half second, which costs the saturation); one with 18 or more food heals a heart every four seconds; one with none starves, a heart every
 // four seconds, down to half a heart on easy and one heart on normal (hard kills).
@@ -572,7 +572,7 @@ void GameSession::tickBurning() {
     }
 }
 
-// Player.aiStep: the items the player's box, grown by a block either side and half a block up and down, touches are taken once their delay is over.
+// The items the player's box, grown by a block either side and half a block up and down, touches are taken once their delay is over.
 void GameSession::pickUpItems() {
     if (info_.gameType == 3 || dead_ || remote_) return;  // (on a server the server takes the items and says what is in the inventory)
     Aabb reach = player_.boundingBox();
@@ -623,7 +623,7 @@ void GameSession::tickGlide() {
 }
 
 void GameSession::tickBody() {
-    // ElytraAnimationState.tick: the wings go toward where they are held (folded, spread by the dive, or tucked in when crouching) by three tenths a tick.
+    // The wings go toward where they are held (folded, spread by the dive, or tucked in when crouching) by three tenths a tick.
     elytraXO_ = elytraX_;
     elytraYO_ = elytraY_;
     elytraZO_ = elytraZ_;

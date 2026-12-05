@@ -18,7 +18,7 @@ namespace {
 
 constexpr const char* kSection = "\xC2\xA7";
 
-// How far a position may be from zero vertically: the game's own bound (Level.isInSpawnableBounds), two million chunks up or down.
+// How far a position may be from zero vertically: the game's own bound, two million chunks up or down.
 constexpr double kWorldEdge = 20'000'000.0;
 
 std::string lowerCase(std::string s) {

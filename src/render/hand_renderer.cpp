@@ -87,7 +87,7 @@ M4 rotZ(double deg) {
     return r;
 }
 
-// ItemTransform.apply: the model's own placement for a display context (translation in 1/16, rotation X then Y then Z as a
+// The model's own placement for a display context (translation in 1/16, rotation X then Y then Z as a
 // quaternion rotationXYZ = Rx * Ry * Rz, scale). For the left hand the y and z rotations and the x shift are mirrored.
 M4 applyTransform(const DisplayTransform& t, bool leftHand) {
     double rx = t.rotation[0], ry = t.rotation[1], rz = t.rotation[2];
@@ -351,7 +351,7 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
         if (first) {
             model.firstRight = info->transform("firstperson_righthand");
             model.firstLeft = info->transform("firstperson_lefthand");
-            if (!model.firstLeft.present) model.firstLeft = model.firstRight;  // the game's fallback (ItemTransforms.Deserializer)
+            if (!model.firstLeft.present) model.firstLeft = model.firstRight;  // The game's fallback
             model.ground = info->transform("ground");
             model.thirdRight = info->transform("thirdperson_righthand");
             model.thirdLeft = info->transform("thirdperson_lefthand");

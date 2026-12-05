@@ -28,7 +28,7 @@ namespace falcon::worldgen {
 // Mth.floor(float) = (int)Math.floor((double)f)
 [[nodiscard]] inline std::int32_t javaFloorF(float f) { return javaD2I(std::floor(static_cast<double>(f))); }
 
-// Math.min / Math.max (float): NaN propagates, min(-0, +0) = -0, max(-0, +0) = +0.
+// NaN propagates, min(-0, +0) = -0, max(-0, +0) = +0.
 [[nodiscard]] inline float jmin(float a, float b) {
     if (a < b) return a;
     if (b < a) return b;

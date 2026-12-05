@@ -25,7 +25,7 @@ public:
     [[nodiscard]] bool isConcretePowder(int blockIndex) const { return has(blockIndex, kPowder); }
     // The block a concrete powder sets into when it touches water; -1 for any other block.
     [[nodiscard]] int concreteOf(int blockIndex) const { return static_cast<std::size_t>(blockIndex) < concrete_.size() ? concrete_[static_cast<std::size_t>(blockIndex)] : -1; }
-    // FireBlock.getIgniteOdds / getBurnOdds: 0 for a block that cannot burn.
+    // 0 for a block that cannot burn.
     [[nodiscard]] int igniteOdds(int blockIndex) const { return static_cast<std::size_t>(blockIndex) < ignite_.size() ? ignite_[static_cast<std::size_t>(blockIndex)] : 0; }
     [[nodiscard]] int burnOdds(int blockIndex) const { return static_cast<std::size_t>(blockIndex) < burn_.size() ? burn_[static_cast<std::size_t>(blockIndex)] : 0; }
 

@@ -192,14 +192,14 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
             leftLeg->rotation[1] = -kPi / 10.0f;
             leftLeg->rotation[2] = -0.07853982f;
         }
-        // HumanoidModel.poseRightArm / poseLeftArm: how each arm is held by what is in the hand and what it is doing
+        // How each arm is held by what is in the hand and what it is doing
         const float headY = head != nullptr ? head->rotation[1] : 0.0f, headX = head != nullptr ? head->rotation[0] : 0.0f;
         const auto poseArm = [&](bool left) {
             EntityPart* arm = left ? leftArm : rightArm;
             const ArmPose armPose = left ? pose.leftArmPose : pose.rightArmPose;
             switch (armPose) {
                 case ArmPose::Empty: arm->rotation[1] = 0.0f; break;
-                case ArmPose::Item:  // HumanoidModel.poseRightArm: ITEM leans the arm a little forward (a tenth of pi), the sword standing up in a hand that hangs by the side
+                case ArmPose::Item:  // ITEM leans the arm a little forward (a tenth of pi), the sword standing up in a hand that hangs by the side
                     arm->rotation[0] = arm->rotation[0] * 0.5f - 0.31415927f;
                     arm->rotation[1] = 0.0f;
                     break;
@@ -230,7 +230,7 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
                     arm->rotation[1] = 0.0f;
                     break;
                 case ArmPose::Eating:
-                case ArmPose::Drinking:  // HumanoidModel.poseRightArm: the hand comes to the mouth, following the head
+                case ArmPose::Drinking:  // The hand comes to the mouth, following the head
                     arm->rotation[0] = -1.5f + headX * 0.5f;
                     arm->rotation[1] = headY * 0.5f;
                     arm->rotation[2] = 0.0f;
@@ -348,12 +348,12 @@ void PlayerBodyRenderer::render(const Matrix4f& viewProj, const std::array<doubl
     // shrunk to 0.9375 and dropped by 1.501.
     const double crouchDrop = pose.crouching ? -2.0 / 16.0 : 0.0;
     Xf entity = mul(scaling({-0.9375, -0.9375, 0.9375}), translation({0.0, -1.501, 0.0}));
-    if (pose.sleeping) {  // LivingEntityRenderer.setupRotations: turned to the bed, laid down, turned along it (and moved toward the foot of the bed by 1.52, in submit)
+    if (pose.sleeping) {  // Turned to the bed, laid down, turned along it (and moved toward the foot of the bed by 1.52, in submit)
         entity = mul(rotY(270.0 * static_cast<double>(kDegrees)), entity);
         entity = mul(rotZ(90.0 * static_cast<double>(kDegrees)), entity);
         entity = mul(rotY(static_cast<double>(pose.sleepYaw) * static_cast<double>(kDegrees)), entity);
         if (pose.hasBed) entity = mul(translation({-static_cast<double>(pose.bedStepX) * 1.52, 0.0, -static_cast<double>(pose.bedStepZ) * 1.52}), entity);
-    } else if (pose.fallFlying) {  // AvatarRenderer.setupRotations: leaning into the flight, and turned toward where it is going
+    } else if (pose.fallFlying) {  // Leaning into the flight, and turned toward where it is going
         entity = mul(mul(rotX(static_cast<double>(pose.glideLean) * static_cast<double>(kDegrees)), rotY(static_cast<double>(pose.glideTurn))), entity);
     } else if (pose.swimAmount > 0.0f) {  // PlayerRenderer.setupRotations: lying down by the pitch of the view (straight down out of the water), and lower and forward
         const float target = pose.inWater ? -90.0f - pose.headPitch : -90.0f;

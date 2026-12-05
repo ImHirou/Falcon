@@ -81,7 +81,7 @@ Xf rotZ(float a) {
     return f;
 }
 
-// ModelPart.translateAndRotate: move to the part's offset, rotate (Quaternionf.rotationZYX(z, y, x): x first, then y, then z), scale.
+// Move to the part's offset, rotate (Quaternionf.rotationZYX(z, y, x): x first, then y, then z), scale.
 Xf partTransform(const EntityPart& p) {
     return mul(translation({p.offset[0] / 16.0f, p.offset[1] / 16.0f, p.offset[2] / 16.0f}),
                mul(rotZ(p.rotation[2]), mul(rotY(p.rotation[1]), mul(rotX(p.rotation[0]), scaling({p.scale[0], p.scale[1], p.scale[2]})))));

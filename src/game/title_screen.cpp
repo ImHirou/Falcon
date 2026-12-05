@@ -98,7 +98,7 @@ void TitleScreen::init() {
     addIconButton("icon/accessibility", 15, l.accessibility,
                   openScreen<AccessibilityOptionsScreen>(navigator_, services_));
     addButton(text("menu.options"), l.options, openScreen<OptionsScreen>(navigator_, services_));
-    // Quit Game: Minecraft.stop() - leave the main loop and close the window.
+    // Quit Game: leave the main loop and close the window.
     addButton(text("menu.quit"), l.quit, [this] { navigator_.quit(); });
 }
 

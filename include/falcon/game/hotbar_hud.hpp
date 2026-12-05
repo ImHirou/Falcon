@@ -34,7 +34,7 @@ private:
     ItemStack last_;
 };
 
-// Where the hotbar and what goes with it sit on a GUI of the given size (Hud.extractItemHotbar): the bar is 182x22 at the
+// Where the hotbar and what goes with it sit on a GUI of the given size: the bar is 182x22 at the
 // bottom middle, the slot icons 3 pixels in, the offhand slot to its left with its own 29x24 sprite.
 struct HotbarLayout {
     int left = 0;     // x of the bar

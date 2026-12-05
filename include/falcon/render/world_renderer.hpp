@@ -275,7 +275,7 @@ public:
     void drawSelection(const Camera& camera, int framebufferWidth, int framebufferHeight, int x, int y, int z);
     // The ten pictures of a block being dug (destroy_stage_0..9); without them no cracks are drawn.
     void setBreakImages(const std::vector<Image>& stages);
-    // The cracks on the block being dug, `stage` 0..9 (LevelRenderer: the picture is multiplied into the block's colours, so grey is no change).
+    // The cracks on the block being dug, `stage` 0..9 (the picture is multiplied into the block's colours, so grey is no change).
     void drawBreakOverlay(const Camera& camera, int framebufferWidth, int framebufferHeight, int x, int y, int z, int stage);
     // Turns off what render() turned on, so the GUI can draw.
     void endFrame();

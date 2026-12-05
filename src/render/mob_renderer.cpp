@@ -336,7 +336,7 @@ void MobRenderer::render(const Matrix4f& viewProj, const std::array<double, 3>& 
             sy = (1.0 + f * 0.1) / shiver;
         }
         entity = mul(scaling({-k * sx, -k * sy, k * sx}), translation({0.0, -1.501, 0.0}));
-        if (pose.death > 0.0f && loaded.kind != 'D') {  // LivingEntityRenderer.setupRotations: down on its side over the first second
+        if (pose.death > 0.0f && loaded.kind != 'D') {  // Down on its side over the first second
             const float f = std::min(std::sqrt(std::min((pose.death - 1.0f) / 20.0f * 1.6f, 1.6f)), 1.0f);
             entity = mul(rotZ(static_cast<double>(f) * 90.0 * static_cast<double>(kDegrees)), entity);
         }

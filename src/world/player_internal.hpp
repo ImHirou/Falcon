@@ -28,7 +28,7 @@ inline int mthCeil(double v) {
 inline bool mthEqual(double a, double b) { return std::abs(b - a) < 9.999999747378752E-6; }
 inline double signum(double v) { return v > 0.0 ? 1.0 : v < 0.0 ? -1.0 : 0.0; }
 
-// Mth.sin / Mth.cos: a 65536-entry float table, indexed by the angle in 1/10430.378 radians.
+// A 65536-entry float table, indexed by the angle in 1/10430.378 radians.
 struct SinTable {
     std::array<float, 65536> value;
     SinTable() {

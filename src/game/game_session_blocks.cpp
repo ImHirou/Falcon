@@ -49,7 +49,7 @@ void GameSession::collectDrop(Block broken, int x, int y, int z, const ItemStack
     }
 }
 
-// Player.attack: the item's damage scaled by how far the attack cooldown has come (0.2 to 1), half as much again for a critical hit (falling, in the open, once the cooldown is nearly up),
+// The item's damage scaled by how far the attack cooldown has come (0.2 to 1), half as much again for a critical hit (falling, in the open, once the cooldown is nearly up),
 // a push away that is stronger when sprinting; a weapon wears a little.
 void GameSession::attackMob(int id) {
     const ItemStack& held = inventory_.selectedItem();
@@ -72,7 +72,7 @@ void GameSession::attackMob(int id) {
     const bool sprintHit = strong && player_.sprinting;
     const std::string sound = crit ? "entity.player.attack.crit" : strong ? (player_.sprinting ? "entity.player.attack.knockback" : "entity.player.attack.strong") : "entity.player.attack.weak";
     playWorldSound(sound, SoundSource::Players, 1.0f, 1.0f);
-    causeExhaustion(0.1f);  // (Player.attack)
+    causeExhaustion(0.1f);  // 
     if (mobSim_) {
         std::string species;  // (what the blow killed, for the statistics)
         bool wasAlive = false;
@@ -100,7 +100,7 @@ void GameSession::attackMob(int id) {
     if (!creative()) damageHeldTool(held.type().maxDamage > 0 && held.type().attackDamageBonus > 0.0f ? 1 : 0);
 }
 
-// Player.getAttackStrengthScale: how far the attack has charged, 0 to 1, over the 20 / attack speed ticks the held item takes (4 when the hand is empty).
+// How far the attack has charged, 0 to 1, over the 20 / attack speed ticks the held item takes (4 when the hand is empty).
 // The attack indicator and the damage of a hit are both this.
 float GameSession::attackStrengthScale() {
     const ItemStack& held = inventory_.selectedItem();
@@ -134,14 +134,14 @@ void GameSession::breakBlockAt(int x, int y, int z, bool survival) {
             playBlockSound(broken, "break", breakOrPlaceMix(type.soundVolume, type.soundPitch), SoundSource::Blocks, &where);
         }
     }
-    // Video Settings' Particles: ClientLevel.addDestroyBlockEffect's TerrainParticles, of the model's own particle picture (64 for a full
+    // Video Settings' Particles: the particles of a broken block, taken from the model's own particle picture (64 for a full
     // cube; Decreased keeps a few, Minimal none). On a server that event comes with the server's answer, so it is not done twice here.
     const int bits = services_.options.particles == ParticleStatus::All ? 64 : services_.options.particles == ParticleStatus::Decreased ? 21 : 0;
     if (!remote_) renderer_.spawnBlockBits(x, y, z, broken, bits);
     if (!survival || remote_ || !gameRuleOn("block_drops")) return;  // (on a server the loot is the server's)
     const ItemStack tool = inventory_.selectedItem();
     collectDrop(broken, x, y, z, tool, !mining_ || mining_->correctForDrops(tool, broken));
-    // Item.mineBlock: a tool wears by one use (more for some) from a block that was not instant to dig.
+    // A tool wears by one use (more for some) from a block that was not instant to dig.
     if (!tool.isEmpty() && tool.type().isTool && registry_->state(broken).hardness != 0.0f) damageHeldTool(tool.type().toolDamagePerBlock);
 }
 
@@ -261,7 +261,7 @@ bool GameSession::useItemRemote() {
     const std::array<double, 3> eye = player_.eyePosition(partialTick_);
     const auto look = Look{player_.yaw, player_.pitch}.forward();
     // The main hand first; when it holds nothing that can be put down and the offhand does, the offhand is the one the server is told about
-    // (Minecraft.startUseItem walks the two hands in that order until one of them does something).
+    // (A use press walks the two hands in that order until one of them does something).
     const bool offHand = inventory_.selectedItem().type().blockIndex < 0 && inventory_.offhand().type().blockIndex >= 0;
     remote_->sendUseItemOn(target_->x, target_->y, target_->z, target_->face, eye[0] + look[0] * target_->distance - target_->x, eye[1] + look[1] * target_->distance - target_->y,
                            eye[2] + look[2] * target_->distance - target_->z, offHand);
@@ -325,7 +325,7 @@ void GameSession::interact(double dt, bool active) {
     const std::string& aimedName = aimed.type().name;
     const bool spear = !aimed.isEmpty() && aimedName.size() > 6 && aimedName.compare(aimedName.size() - 6, 6, "_spear") == 0;
     const double entityReach = spear ? 4.0 : 3.0;
-    // Minecraft.startUseItem walks the two hands: the main hand first, then the offhand when the
+    // A use press walks the two hands: the main hand first, then the offhand when the
     // main one has nothing that can be used (a sword or a pickaxe, say) or is empty.
     ItemStack& mainStack = inventory_.selectedItem();
     const std::string mainName = mainStack.isEmpty() ? std::string() : mainStack.type().name;
@@ -404,7 +404,7 @@ void GameSession::interact(double dt, bool active) {
         stopDigging();
     }
     if (!use) {
-        // Minecraft.rightClickDelay is not cleared by letting go: clicking again at once must not
+        // The game's right-click delay is not cleared by letting go: clicking again at once must not
         // place a second block (it put gravity blocks inside the one that had just started to fall).
         unsupportedHint_ = false;
     }
@@ -437,8 +437,8 @@ void GameSession::interact(double dt, bool active) {
             return;
         }
     }
-    if (usingItem_) return;  // (LocalPlayer.isHandsBusy: nothing is dug, hit or put down while something is eaten)
-    if (attack && !target_ && breakCooldown_ <= 0.0) {  // a swing at the air: the attack cooldown starts over (Minecraft.startAttack, HitResult.Type.MISS)
+    if (usingItem_) return;  // (with something being used, nothing is dug, hit or put down)
+    if (attack && !target_ && breakCooldown_ <= 0.0) {  // a swing at the air: the attack cooldown starts over (a miss counts as an attack)
         breakCooldown_ = kRepeatDelay;
         swingArm();
         sinceAttack_ = 0;
@@ -516,7 +516,7 @@ void GameSession::interact(double dt, bool active) {
             return;
         }
     }
-    // BedBlock.use / ServerPlayer.startSleepInBed: at night a bed sets the respawn and skips to
+    // At night a bed sets the respawn and skips to
     // morning (the sleeping pose and the fade are not drawn).
     if (target_ && !remote_ && isBlockNamed(renderer_.level().block(target_->x, target_->y, target_->z), "_bed") &&
         !(player_.sneaking && !useStack.isEmpty())) {
@@ -675,7 +675,7 @@ void GameSession::interact(double dt, bool active) {
                         static_cast<double>(place[0]) + 1.0, static_cast<double>(place[1]) + 1.0, static_cast<double>(place[2]) + 1.0};
         const bool insidePlayer = cell.intersects(player_.boundingBox());
         // The stack that places a block puts its block down (in the state blockStateForPlacement() chooses) and, outside creative, is used up one at a time.
-        // Minecraft.startUseItem tries the main hand and then the offhand, so a stack of blocks held off hand goes down when the main hand holds nothing
+        // A use press tries the main hand and then the offhand, so a stack of blocks held off hand goes down when the main hand holds nothing
         // that can be put there.
         const auto placeFrom = [&](ItemStack& heldStack, bool offhand) -> bool {
             const int heldBlock = heldStack.isEmpty() ? -1 : heldStack.type().blockIndex;
@@ -693,7 +693,7 @@ void GameSession::interact(double dt, bool active) {
             if (tall) {  // a tall plant or a door is two blocks: the upper half first, so the lower one finds its other half
                 renderer_.setBlock(place[0], place[1] + 1, place[2], support_->upperHalf(placed));
             }
-            // BedBlock.setPlacedBy: a bed is two blocks along the way it faces; the head is put in beside the foot, or the whole bed stays out.
+            // A bed is two blocks along the way it faces; the head is put in beside the foot, or the whole bed stays out.
             std::array<int, 3> bedHead{};
             bool bed = false;
             const std::string& placedName = registry_->type(placed).name;

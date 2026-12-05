@@ -492,7 +492,7 @@ Camera GameSession::camera() const {
         c.bobRollDegrees = bob.rollDegrees;
         c.bobPitchDegrees = bob.pitchDegrees;
     }
-    // GameRenderer.bobHurt: a hit tips the view to one side and back over half a second.
+    // A hit tips the view to one side and back over half a second.
     if (hurtTime_ > 0) {
         const float left = std::max(0.0f, static_cast<float>(hurtTime_) - static_cast<float>(partialTick_)) / 10.0f;
         const float tilt = std::sin(left * left * left * left * 3.1415927f) * 14.0f * static_cast<float>(services_.options.damageTiltStrength);

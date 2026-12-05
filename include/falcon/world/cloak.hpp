@@ -41,7 +41,7 @@ struct CloakState {
     }
 };
 
-// The three numbers the cape model is posed by (AvatarRenderer.extractCapeState): how far it is lifted (flap), how far it swings back (lean) and sideways (lean2), in degrees.
+// The three numbers the cape model is posed by: how far it is lifted (flap), how far it swings back (lean) and sideways (lean2), in degrees.
 struct CapeAngles {
     float flap = 0.0f, lean = 0.0f, lean2 = 0.0f;
 };
@@ -54,7 +54,7 @@ inline CapeAngles capeAngles(const CloakState& c, float partial, double xo, doub
     const double dx = lerp(t, c.xo, c.x) - lerp(t, xo, x);
     const double dy = lerp(t, c.yo, c.y) - lerp(t, yo, y);
     const double dz = lerp(t, c.zo, c.z) - lerp(t, zo, z);
-    float turn = std::fmod(bodyYaw - bodyYawO, 360.0f);  // Mth.rotLerp: the short way round
+    float turn = std::fmod(bodyYaw - bodyYawO, 360.0f);  // The short way round
     if (turn >= 180.0f) turn -= 360.0f;
     if (turn < -180.0f) turn += 360.0f;
     const float yaw = bodyYawO + partial * turn;

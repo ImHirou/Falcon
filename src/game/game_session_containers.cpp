@@ -113,7 +113,7 @@ void GameSession::storageBlockReplaced(Block old, Block now, int x, int y, int z
     }
 }
 
-// Player.giveExperiencePoints: the bar fills and the level rises.
+// The bar fills and the level rises.
 void GameSession::addExperience(int points) {
     if (points <= 0) return;
     const auto needed = [](int level) { return level >= 30 ? 112 + (level - 30) * 9 : level >= 15 ? 37 + (level - 15) * 5 : 7 + level * 2; };

@@ -36,7 +36,7 @@ float splineSample(const GraphData& g, int multiIndex, CoordFn& coord) {
     const SplinePoint* pts = &g.points[static_cast<std::size_t>(m.firstPoint)];
     const int n = m.count;
     const float x = coord(m.coordNode);
-    // Mth.binarySearch: the first index whose location is greater than x
+    // The first index whose location is greater than x
     int lo = 0, len = n;
     while (len > 0) {
         const int half = len / 2;
@@ -326,7 +326,7 @@ float DensityEvaluator::compute(const Node& n) {
             const float tx = static_cast<float>(fx) / static_cast<float>(cxz);
             const float ty = static_cast<float>(fy) / static_cast<float>(cy);
             const float tz = static_cast<float>(fz) / static_cast<float>(cxz);
-            // Mth.lerp3: x, then y, then z
+            // X, then y, then z
             const float l0 = lerpf(ty, lerpf(tx, c[0], c[1]), lerpf(tx, c[2], c[3]));
             const float l1 = lerpf(ty, lerpf(tx, c[4], c[5]), lerpf(tx, c[6], c[7]));
             return lerpf(tz, l0, l1);

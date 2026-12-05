@@ -32,7 +32,7 @@ struct GraphData;
 struct Node;
 }  // namespace detail
 
-// A box of sample positions (net.minecraft DensityVolume). Sample (i, j, k) is at block
+// A box of sample positions (a box of sample positions). Sample (i, j, k) is at block
 // (minX + i*stepX, minY + j*stepY, minZ + k*stepZ). Buffer index: y FASTEST, then x, then z.
 struct DensityVolume {
     int sizeX = 0, sizeY = 0, sizeZ = 0;

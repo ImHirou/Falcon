@@ -1,6 +1,6 @@
 #pragma once
 
-// The 26.3 material system (net.minecraft.world.level.levelgen.material.MaterialSystem): everything that happens to
+// The 26.3 material system: everything that happens to
 // the solid blocks after the noise fill, driven by the data-defined `material_rule` of the noise settings:
 //   * bedrock floor and deepslate (vertical gradients), ore veins (copper / iron, filler, raw ore blocks)
 //   * the surface rules: grass, sand, gravel, terracotta bands, snow, ice, mud, ... per biome

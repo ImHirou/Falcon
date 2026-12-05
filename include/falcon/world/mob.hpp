@@ -84,7 +84,7 @@ struct Mob {
     int age = 0;
     int hurtTime = 0, invulnerable = 0, deathTime = 0;
     float lastHurt = 0.0f;
-    float limbSpeed = 0.0f, limbPos = 0.0f, limbSpeedO = 0.0f, limbPosO = 0.0f;  // the walk animation (LivingEntity.walkAnimation)
+    float limbSpeed = 0.0f, limbPos = 0.0f, limbSpeedO = 0.0f, limbPosO = 0.0f;  // The walk animation
     bool persistent = false;  // never despawns (a /summoned mob, a mob that was named)
 
     // goals

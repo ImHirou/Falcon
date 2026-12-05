@@ -138,7 +138,7 @@ bool BlockSupport::canSurvive(Block block, int x, int y, int z, const Reader& at
         }
         return registry_->state(at(x + dx, y + dy, z + dz)).has(kStateFullCollision);
     }
-    if (partProperty_[index] != 0) {  // BedBlock.canSurvive: a bed rests on a block that can hold it
+    if (partProperty_[index] != 0) {  // A bed rests on a block that can hold it
         return registry_->state(at(x, y - 1, z)).has(kStateFullCollision);
     }
     if (soil == Soil::None) return true;
@@ -156,7 +156,7 @@ Block BlockSupport::afterNeighborChange(Block block, int x, int y, int z, const 
     if (registry_->isAir(block)) return block;
     const std::size_t index = static_cast<std::size_t>(registry_->state(block).block);
     if (partProperty_[index] != 0) {
-        // BedBlock.updateShape: the head and the foot of a bed stand beside each other, one block along the way the bed faces.
+        // The head and the foot of a bed stand beside each other, one block along the way the bed faces.
         const std::string_view facing = registry_->get(block, "facing");
         const int stepX = facing == "east" ? 1 : facing == "west" ? -1 : 0;
         const int stepZ = facing == "south" ? 1 : facing == "north" ? -1 : 0;

@@ -9,13 +9,13 @@
 namespace falcon {
 
 // What the world looks like from under water, as the game works it out (WaterFogEnvironment, FogRenderer.computeFogColor and
-// LocalPlayer.getWaterVision). Underwater the far terrain fades into a blue-ish fog that starts right at the eyes: at first it
+// the underwater vision timer). Underwater the far terrain fades into a blue-ish fog that starts right at the eyes: at first it
 // is dark and thick (24 blocks of sight), and over the next 30 seconds (600 ticks) it clears and brightens - the player's eyes "get
 // used to it".
 
-// LocalPlayer.getWaterVision(): 0 the moment the eyes go under, 1 after 600 ticks under; 0 when the eyes are in no water.
+// The underwater vision: 0 the moment the eyes go under, 1 after 600 ticks under; 0 when the eyes are in no water.
 [[nodiscard]] float waterVision(int ticksUnderwater, bool eyesInWater);
-// LocalPlayer.tick: the ticks counter goes up one a tick with the eyes under water (ten for a spectator) to 600, and down ten a tick
+// The underwater counter goes up one a tick with the eyes under water (ten for a spectator) to 600, and down ten a tick
 // out of it.
 [[nodiscard]] int nextWaterVisionTicks(int ticks, bool eyesInWater, bool spectator);
 

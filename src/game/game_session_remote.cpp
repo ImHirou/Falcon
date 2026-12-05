@@ -358,7 +358,7 @@ bool GameSession::connectRemote(const std::string& host, int port, const std::st
         player_.yaw = player_.yawO = yaw;
         player_.pitch = player_.pitchO = std::clamp(pitch, -90.0f, 90.0f);
     };
-    h.moveVehicle = [this](double x, double y, double z, float yaw, float pitch) {  // ClientPacketListener.handleMoveVehicle: the server puts the boat that is driven here somewhere
+    h.moveVehicle = [this](double x, double y, double z, float yaw, float pitch) {  // The server puts the boat that is driven here somewhere
         (void)pitch;
         if (!boat_ || remote_->vehicle() != boatEntity_) return;
         const double dx = x - boat_->x, dy = y - boat_->y, dz = z - boat_->z;
@@ -498,7 +498,7 @@ bool GameSession::connectRemote(const std::string& host, int port, const std::st
         const std::array<double, 3> where = {x + 0.5, y + 0.5, z + 0.5};
         const BlockType& type_ = registry_->type(broken);
         playBlockSound(broken, "break", breakOrPlaceMix(type_.soundVolume, type_.soundPitch), SoundSource::Blocks, &where);
-        // ClientLevel.addDestroyBlockEffect: the same TerrainParticles a local break makes, from the model's particle picture.
+        // The same particles a local break makes, from the model's particle picture.
         const int bits = services_.options.particles == ParticleStatus::All ? 64 : services_.options.particles == ParticleStatus::Decreased ? 21 : 0;
         renderer_.spawnBlockBits(x, y, z, broken, bits);
     };
@@ -543,7 +543,7 @@ bool GameSession::connectRemote(const std::string& host, int port, const std::st
 }
 
 // Skins that finished downloading are put on the graphics card (here, where there is a context), and the account's own skin goes on the hand too.
-// What a click hits (MultiPlayerGameMode.attack, Minecraft.pick): the nearest of the players and mobs whose box the line from the eye meets within reach. A player's box is 0.6 wide
+// What a click hits What a click hits: the nearest of the players and mobs whose box the line from the eye meets within reach. A player's box is 0.6 wide
 // and 1.8 high (1.5 sneaking), a mob's is its type's; arrows in the air are not hit.
 int GameSession::entityUnderCrosshair(const std::array<double, 3>& eye, const std::array<double, 3>& look, double maxDistance, double* distance) const {
     if (!remote_) return -1;
@@ -813,9 +813,9 @@ void GameSession::pumpRemote() {
     }
 }
 
-// What LocalPlayer.tick says to the server: the keys when they changed, the sprint, the position, and that the tick is over.
+// What the client says to the server each tick: the keys when they changed, the sprint, the position, and that the tick is over.
 void GameSession::sendRemoteTick(const PlayerInput& input, bool riding, const BoatBody* steered) {
-    // LocalPlayer.sendChanges returns until the client has told the server it has the world (hasClientLoaded): no keys, no movement before that.
+    // Nothing is sent until the client has told the server it has the world: no keys, no movement before that.
     if (!remote_ || !remote_->inPlay() || !remoteTeleported_ || !loadedSent_) return;
     const int flags = (input.forward ? 1 : 0) | (input.backward ? 2 : 0) | (input.left ? 4 : 0) | (input.right ? 8 : 0) | (input.jump ? 16 : 0) | (input.shift ? 32 : 0) | (input.sprint ? 64 : 0);
     if (flags != lastInputFlags_) {
@@ -826,11 +826,11 @@ void GameSession::sendRemoteTick(const PlayerInput& input, bool riding, const Bo
         remote_->sendSprint(player_.sprinting);
         lastSprintSent_ = player_.sprinting;
     }
-    if (inventory_.selected != lastHeldSent_) {  // (LocalPlayer: the server is told when the hotbar slot in the hand changes)
+    if (inventory_.selected != lastHeldSent_) {  // (the server is told when the hotbar slot in the hand changes)
         remote_->sendHeldSlot(inventory_.selected);
         lastHeldSent_ = inventory_.selected;
     }
-    if (player_.startedGliding) remote_->sendFallFlying();  // (LocalPlayer.aiStep: START_FALL_FLYING)
+    if (player_.startedGliding) remote_->sendFallFlying();  // (the tick that opens the wings tells the server)
     syncCreativeSlots();
     if (riding) {  // ClientboundSetPassengers: the rider's position is the vehicle's; the server is told only how it looks round, and the vehicle's place when the rider steers it
         remote_->sendRotation(player_.yaw, player_.pitch, player_.onGround, player_.horizontalCollision);
@@ -846,7 +846,7 @@ void GameSession::sendRemoteTick(const PlayerInput& input, bool riding, const Bo
     state.pitch = player_.pitch;
     state.onGround = player_.onGround;
     state.horizontalCollision = player_.horizontalCollision;
-    // LocalPlayer.sendPosition sends nothing while the camera is not the player's own (spectating another entity through isControlledCamera); Falcon's camera is always the
+    // A position is sent only while the camera is the player's own (not spectating another entity); Falcon's camera is always the
     // player, so only the other half of that method's guard applies here, and the position always goes.
     remote_->sendMovement(state);
     remote_->tickPlayers();
@@ -897,7 +897,7 @@ void GameSession::tickRiding(const PlayerInput& input) {
         index = self == riders->end() ? 0 : static_cast<int>(self - riders->begin());
     }
     const bool steering = isBoat && index == 0;  // (the first rider of a boat drives it)
-    if (id != ridingEntity_) {  // ClientPacketListener.handleSetEntityPassengersPacket: boarding a boat turns the player to the way it points
+    if (id != ridingEntity_) {  // Boarding a boat turns the player to the way it points
         ridingEntity_ = id;
         if (isBoat) player_.yaw = player_.yawO = vehicle->yaw;
     }
@@ -1064,7 +1064,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
         pose.headPitch = lookPitch;
         pose.walkPosition = p.walkPosition - p.walkSpeed * (1.0f - t);
         pose.walkSpeed = pose.riding ? 0.0f : std::min(1.0f, p.walkSpeedO + (p.walkSpeed - p.walkSpeedO) * t);
-        {  // LivingEntity.getAttackAnim: the swing between two ticks (a swing that has just started over again wraps)
+        {  // The swing between two ticks (a swing that has just started over again wraps)
             float step = p.swing - p.swingO;
             if (step < 0.0f) step += 1.0f;
             pose.attackProgress = p.swing == 0.0f && p.swingO == 0.0f ? 0.0f : p.swingO + step * t;
@@ -1080,7 +1080,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
                 const Block bedBlock = renderer_.level().block(p.sleepX, p.sleepY, p.sleepZ);
                 if (registry_->type(bedBlock).name.find("_bed") != std::string::npos) {
                     const std::string_view facing = registry_->get(bedBlock, "facing");
-                    // LivingEntityRenderer.sleepDirectionToRotation: south 90, west 0, north 270, east 180
+                    // South 90, west 0, north 270, east 180
                     const struct { const char* name; float yaw; int dx, dz; } kBeds[4] = {{"south", 90.0f, 0, 1}, {"west", 0.0f, -1, 0}, {"north", 270.0f, 0, -1}, {"east", 180.0f, 1, 0}};
                     for (const auto& bed : kBeds) {
                         if (facing == bed.name) {
@@ -1115,7 +1115,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
         pose.elytraX = p.elytraXO + (p.elytraX - p.elytraXO) * t;
         pose.elytraY = p.elytraYO + (p.elytraY - p.elytraYO) * t;
         pose.elytraZ = p.elytraZO + (p.elytraZ - p.elytraZO) * t;
-        // Swimming (Player.getSwimAmount) and what the game needs for it: whether the water is round them (the body then follows the view's pitch)
+        // Swimming and what the game needs for it: whether the water is round them (the body then follows the view's pitch)
         pose.swimAmount = p.swimAmountO + (p.swimAmount - p.swimAmountO) * t;
         pose.visuallySwimming = p.pose == 3;
         {
@@ -1123,12 +1123,12 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
             const Block at = renderer_.level().block(static_cast<int>(std::floor(pose.position[0])), static_cast<int>(std::floor(pose.position[1] + 0.4)), static_cast<int>(std::floor(pose.position[2])));
             pose.inWater = registry.state(at).has(kStateWater);
         }
-        // Gliding (AvatarRenderer.setupRotations): the body leans over as it picks up speed, and turns toward where it is going when that is not where it looks
+        // Gliding: the body leans over as it picks up speed, and turns toward where it is going when that is not where it looks
         if ((p.entityFlags & 0x80) != 0) {
             const double deltaX = p.deltaXO + (p.deltaX - p.deltaXO) * partialTick_, deltaY = p.deltaYO + (p.deltaY - p.deltaYO) * partialTick_, deltaZ = p.deltaZO + (p.deltaZ - p.deltaZO) * partialTick_;
             poseGliding(pose, static_cast<float>(p.fallFlyingTicks) + t, lookYaw, lookPitch, deltaX, deltaY, deltaZ);
         }
-        if (pose.cape != nullptr) {  // how the cape hangs and swings (AvatarRenderer.extractCapeState); it lies flat along the body in a glide
+        if (pose.cape != nullptr) {  // How the cape hangs and swings; it lies flat along the body in a glide
             const float flown = static_cast<float>(p.fallFlyingTicks) + t;
             const float glide = (p.entityFlags & 0x80) != 0 ? std::clamp(flown * flown / 100.0f, 0.0f, 1.0f) : 0.0f;
             const CapeAngles angles = capeAngles(p.cloak, t, p.xo, p.x, p.yo, p.y, p.zo, p.z, p.bodyYawO, p.bodyYaw, glide);
@@ -1141,7 +1141,7 @@ void GameSession::renderRemotePlayers(const std::array<double, 3>& camPos) {
             const float fallen = std::sqrt(std::max(0.0f, (static_cast<float>(p.deathTime) + t - 1.0f) / 20.0f * 1.6f));
             pose.deathAngle = std::min(fallen, 1.0f) * 90.0f;
         }
-        // The arms (AvatarRenderer.getArmPose): an item in the hand is held forward, a shield blocks, a bow is drawn, a spyglass is held to the eye ... when it is being used
+        // The arms: an item in the hand is held forward, a shield blocks, a bow is drawn, a spyglass is held to the eye ... when it is being used
         const bool using_ = (p.livingFlags & 1) != 0;
         const bool usingOffHand = (p.livingFlags & 2) != 0;
         const auto armPoseOf = [&](const ItemStack& stack, bool beingUsed) {

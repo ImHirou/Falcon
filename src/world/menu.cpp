@@ -8,7 +8,7 @@ namespace falcon {
 namespace {
 constexpr int kMax = std::numeric_limits<int>::max();
 
-// Player.getEquipmentSlotForItem: where a stack is worn; anything that is not equippable goes in the hand.
+// Where a stack is worn; anything that is not equippable goes in the hand.
 EquipSlot equipmentSlotForItem(const ItemStack& stack) {
     const EquipSlot slot = stack.type().equipSlot;
     return slot == EquipSlot::None ? EquipSlot::MainHand : slot;

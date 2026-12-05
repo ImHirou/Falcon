@@ -63,7 +63,7 @@ inline unsigned lodWorkerCount() {
     return std::clamp(cores > 1 ? cores - 1 : 1u, workerCount(), 32u);
 }
 
-// A body that glides with elytra (AvatarRenderer.setupRotations, HumanoidModel.setupAnim): the body leans over as it picks up speed (in the first 10 ticks), turns toward where it
+// A body that glides with elytra: the body leans over as it picks up speed (in the first 10 ticks), turns toward where it
 // is going when that is not where it looks, and the limbs hardly swing at speed. `flown` is how long it has glided (ticks, with the part of this one), the look is in degrees, the
 // motion is per tick.
 inline void poseGliding(BodyPose& pose, float flown, float lookYaw, float lookPitch, double deltaX, double deltaY, double deltaZ) {

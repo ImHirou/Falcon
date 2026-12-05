@@ -1,5 +1,5 @@
 // GameSession: the fight in the End. The first time the player arrives the Ender Dragon is there, with an end crystal on top of each of the ten pillars; the crystals heal it; when it is
-// dead the exit portal opens at the middle of the island, with the dragon egg above it. (EnderDragonFight, in a simpler form: the phases of the dragon are in world/mob.cpp.)
+// dead the exit portal opens at the middle of the island, with the dragon egg above it. (the fight in a simpler form: the phases of the dragon are in world/mob.cpp.)
 #include "falcon/game/game_session.hpp"
 #include "falcon/util/log.hpp"
 
@@ -31,7 +31,7 @@ void GameSession::startDragonFight() {
     falcon::log::line("the Ender Dragon and its ten crystals are in the End\n");
 }
 
-// EndPodiumFeature: the bedrock dish of the exit portal at the middle of the island, a column of bedrock with torches, and (once the dragon is dead) the portal in the dish.
+// The bedrock dish of the exit portal at the middle of the island, a column of bedrock with torches, and (once the dragon is dead) the portal in the dish.
 void GameSession::makeExitPortal(bool active) {
     const auto bedrock = registry_->find("bedrock"), endStone = registry_->find("end_stone"), portal = registry_->find("end_portal"), torch = registry_->find("wall_torch");
     if (!bedrock || !endStone || !portal) return;
@@ -76,7 +76,7 @@ void GameSession::tickDragonFight() {
     }
 }
 
-// The dragon's health bar at the top of the screen (BossHealthOverlay): its name over a strip of 182 pixels, pink, filled as far as its health.
+// The dragon's health bar at the top of the screen: its name over a strip of 182 pixels, pink, filled as far as its health.
 void GameSession::drawBossBar(GuiGraphics& g, int guiWidth, int) {
     if (!mobSim_ || dimension_ != 2) return;
     const Mob* dragon = findDragon(*mobSim_);

@@ -7,7 +7,7 @@
 
 namespace falcon::worldgen {
 
-// The Nether's caves: the game's cave carver with the settings of data/minecraft/worldgen/carver/nether_cave.json (CaveWorldCarver of 26.3, read from its bytecode): one chance in five
+// The Nether's caves: the game's cave carver with the settings of data/minecraft/worldgen/carver/nether_cave.json (the game's cave carver of 26.3): one chance in five
 // per chunk of up to nine caves at any height from 0 to 126, each a tunnel of 0 to 6 blocks thick whose height is five times its width (start_vertical_radius_multiplier 5, the branches
 // after a split are round again), now and then with a round room at its start, cut out of the netherrack and the blocks laid on it. A cell below the lava sea (y < 32) is filled with
 // lava, the rest is air. The random numbers are the game's own (LegacyRandomSource, setLargeFeatureSeed, one tunnel seed each), so a seed gives the game's caves in the game's places:

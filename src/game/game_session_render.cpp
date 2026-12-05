@@ -280,7 +280,7 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
         frame.fogRange = cameraFogRange;
         frame.fogColor = cameraFogColor;
         frame.envFog = renderer_.envFog();
-        hand_.render(renderer_, frame);        // The offhand item, in the other hand at the left of the screen (ItemInHandRenderer.renderHandsWithItems draws both hands).
+        hand_.render(renderer_, frame);        // The offhand item, in the other hand at the left of the screen (both hands are drawn in the same pass).
         if (!inventory_.offhand().isEmpty()) hand_.render(renderer_, frame, &inventory_.offhand());
     }
     renderer_.endFrame();
@@ -472,7 +472,7 @@ void GameSession::renderHud(GuiGraphics& g, int guiWidth, int guiHeight, bool ch
 
     // F1 hides the crosshair and the hotbar (the debug screen stays, which is what people take screenshots with).
     if (!hudHidden_ && !usingSpyglass_) {
-        // Crosshair: 15x15 in the middle (only in first person), with the attack indicator under it while the attack is still charging (Hud.extractCrosshair).
+        // Crosshair: 15x15 in the middle (only in first person), with the attack indicator under it while the attack is still charging.
         if (perspective_ == 0) {
             g.blitSprite("hud/crosshair", (guiWidth - 15) / 2, (guiHeight - 15) / 2, 15, 15);
             if (services_.options.attackIndicator == AttackIndicator::Crosshair) {
@@ -587,12 +587,12 @@ void GameSession::drawFireOverlay(GuiGraphics& g, int guiWidth, int guiHeight) {
     }
 }
 
-// Hud.extractItemHotbar and extractSelectedItemName: the 182x22 bar at the bottom middle with the nine hotbar stacks, the selected
+// The 182x22 bar at the bottom middle with the nine hotbar stacks, the selected
 // slot ringed, the offhand stack in its own little frame to the left, and the fading name of the held item above.
 void GameSession::drawHotbar(GuiGraphics& g, int guiWidth, int guiHeight) {
     const HotbarLayout layout = computeHotbarLayout(guiWidth, guiHeight, survivalBars());  // (the name sits higher where the bars are)
     g.blitSprite("hud/hotbar", layout.left, layout.top, 182, 22);
-    // The attack indicator beside the hotbar (Hud.extractItemHotbar): a bar that fills from the bottom, 18 pixels tall, while the attack is charging.
+    // The attack indicator beside the hotbar: a bar that fills from the bottom, 18 pixels tall, while the attack is charging.
     if (services_.options.attackIndicator == AttackIndicator::Hotbar) {
         const float strength = attackStrengthScale();
         if (strength < 1.0f) {
@@ -660,7 +660,7 @@ void GameSession::drawSurvivalBars(GuiGraphics& g, int guiWidth, int guiHeight) 
     const auto heartSprite = [hardcore](const char* kind, bool blinking) {
         return std::string("hud/heart/") + (hardcore ? "hardcore_" : "") + kind + (blinking ? "_blinking" : "");
     };
-    // The armor bar above the hearts (Hud.extractArmor): ten icons, each two points, only while something is worn.
+    // The armor bar above the hearts: ten icons, each two points, only while something is worn.
     if (const int armor = static_cast<int>(armorPoints()); armor > 0) {
         const int rows = static_cast<int>(std::ceil(vitals_.maxHealth / 2.0f / 10.0f));
         const int armorY = l.rowY - (rows - 1) * l.rowHeight - 10;
@@ -687,7 +687,7 @@ void GameSession::drawSurvivalBars(GuiGraphics& g, int guiWidth, int guiHeight) 
         const BarFill fill = foodFill(icon, vitals_.food);
         if (fill != BarFill::Empty) g.blitSprite(fill == BarFill::Full ? "hud/food_full" : "hud/food_half", x, y, 9, 9);
     }
-    // The air bubbles above the food bar (Hud.extractAirBubbles): shown under water and while the breath is coming back; a bubble that has just gone pops.
+    // The air bubbles above the food bar: shown under water and while the breath is coming back; a bubble that has just gone pops.
     // (FALCON_TEST_AIR=<0..300> shows that much breath whatever the player is doing: a pinned camera, --cam, has no ticks to use any up.)
     static const char* const testAir = std::getenv("FALCON_TEST_AIR");
     const int shownAir = testAir != nullptr ? std::clamp(std::atoi(testAir), -20, 300) : airSupply_;

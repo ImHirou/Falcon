@@ -4,7 +4,7 @@
 
 namespace falcon {
 
-// The game's sound categories (net.minecraft.sounds.SoundSource), in the game's order.
+// The game's sound categories, in the game's order.
 enum class SoundSource {
     Master,
     Music,

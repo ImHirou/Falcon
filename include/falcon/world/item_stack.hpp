@@ -30,7 +30,7 @@ struct ItemStack {
     [[nodiscard]] int maxDamage() const { return type().maxDamage; }
     [[nodiscard]] bool isDamageable() const { return !isEmpty() && maxDamage() > 0; }
     [[nodiscard]] bool isDamaged() const { return isDamageable() && damage > 0; }
-    // ItemStack.isStackable: more than one fits in a slot, and a worn item never stacks.
+    // More than one fits in a slot, and a worn item never stacks.
     [[nodiscard]] bool isStackable() const { return maxStackSize() > 1 && (!isDamageable() || !isDamaged()); }
     [[nodiscard]] bool is(Item other) const { return item == other; }
 
@@ -58,9 +58,9 @@ struct ItemStack {
     // The name the item shows ("Diamond Pickaxe") needs the language: see itemDisplayName() in item_names.hpp.
 };
 
-// ItemStack.isSameItem: the same kind of item whatever the count and components.
+// The same kind of item whatever the count and components.
 [[nodiscard]] inline bool isSameItem(const ItemStack& a, const ItemStack& b) { return a.item == b.item; }
-// ItemStack.isSameItemSameComponents: the same kind of item with the same wear, name and components; two empty
+// The same kind of item with the same wear, name and components; two empty
 // stacks are alike.
 [[nodiscard]] inline bool isSameItemSameComponents(const ItemStack& a, const ItemStack& b) {
     if (a.item != b.item) return false;

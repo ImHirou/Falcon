@@ -9,7 +9,7 @@
 //
 // They only matter for (a) the `frozen` temperature modifier, i.e. whether a frozen-ocean iceberg melts slightly,
 // and (b) the (unused by the shipped data) `temperature` surface condition. The octave layout of the stacks is
-// reconstructed from the decompiled structure of the game and verified against the frozen-ocean chunk dumps; see tests.
+// worked out from the noise's behaviour and verified against the frozen-ocean chunk dumps; see tests.
 
 #include "falcon/worldgen/random.hpp"
 

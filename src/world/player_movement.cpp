@@ -50,7 +50,7 @@ bool Player::shouldStopSwimSprinting() const {
     return !isSprintingPossible(true) || !inWater || (!hasForwardImpulse() && !onGround && !keys_.shift);
 }
 
-// LocalPlayer.applyInput + modifyInput: the keys' direction at 0.98, slowed when using an item or sneaking, and the
+// How the keys make a direction: at 0.98, slowed when using an item or sneaking, and the
 // unit circle stretched to the unit square (a diagonal walk is a little faster than a straight one).
 void Player::applyInput() {
     xxa_ = 0.0f;
@@ -133,7 +133,7 @@ Player::Vec3 Player::handleOnClimbable(Vec3 v) {
     return v;
 }
 
-// Entity.moveRelative + getInputVector: the keys' push, turned to face the way the player looks.
+// The keys' push, turned to face the way the player looks.
 void Player::moveRelative(float speed, Vec3 input) {
     const double l2 = input.lengthSqr();
     if (l2 < 1.0E-7) return;
@@ -151,7 +151,7 @@ void Player::moveRelative(float speed, Vec3 input) {
     vz += v.z * cs + v.x * sn;
 }
 
-// Player.getFlyingSpeed: the speed in the air (twice the creative flying speed when sprinting).
+// The speed in the air (twice the creative flying speed when sprinting).
 float Player::flyingSpeed() const {
     if (flying) return sprinting ? effectiveFlyingSpeedOfAbilities() * 2.0f : effectiveFlyingSpeedOfAbilities();
     return sprinting ? 0.025999999f : 0.02f;
@@ -184,7 +184,7 @@ std::array<double, 3> Player::lookVector() const {
     return {static_cast<double>(yawSin * pitchCos), static_cast<double>(-pitchSin), static_cast<double>(yawCos * pitchCos)};
 }
 
-// LivingEntity.updateFallFlyingMovement: the glide. Gravity is mostly held up by the lift of a flat body, a dive turns height into speed along the look, a climb turns speed
+// The glide. Gravity is mostly held up by the lift of a flat body, a dive turns height into speed along the look, a climb turns speed
 // into height, and the movement is pulled toward the way the player looks; then a little drag.
 Player::Vec3 Player::updateFallFlyingMovement(Vec3 m) {
     const auto look = lookVector();
@@ -214,7 +214,7 @@ Player::Vec3 Player::updateFallFlyingMovement(Vec3 m) {
     return {m.x * 0.9900000095367432, m.y * 0.9800000190734863, m.z * 0.9900000095367432};
 }
 
-// LivingEntity.travelFallFlying (and handleFallFlyingCollisions): a ladder ends the glide; the glide moves the body, and hitting a wall at speed hurts.
+// A ladder ends the glide; the glide moves the body, and hitting a wall at speed hurts.
 void Player::travelFallFlying(Vec3 input) {
     if (onClimbable()) {
         travelInAir(input);
@@ -234,7 +234,7 @@ void Player::travelFallFlying(Vec3 input) {
     }
 }
 
-// LivingEntity.updateFallFlying: the fall does not add up while gliding, the glide ends when it cannot go on, and the glider wears every second.
+// The fall does not add up while gliding, the glide ends when it cannot go on, and the glider wears every second.
 void Player::updateFallFlying() {
     if (vy > -0.5 && fallDistance > 1.0) fallDistance = 1.0;  // checkFallDistanceAccumulation
     if (!canGlide()) {
@@ -257,7 +257,7 @@ bool Player::tryToStartFallFlying() {
 // the dolphin's grace in water, and the 0.2 lift of walking over powder snow in leather boots (powder snow has no stand-on collision shape yet). Everything else was checked
 // against 26.3: getFrictionInfluencedSpeed's 0.6 test and 0.21600002, computeModifiedFriction, the 0.91/0.98 air drag, 0.54600006 in water, and the lava's 0.5/0.8 by depth.
 
-// LivingEntity.travelInAir: walking, falling and creative flight.
+// Walking, falling and creative flight.
 void Player::travelInAir(Vec3 input) {
     const BlockRegistry& registry = blockRegistry();
     const BlockPos below = getOnPos(0.500001f);
@@ -348,7 +348,7 @@ void Player::travelInFluid(Vec3 input) {
     }
 }
 
-// Player.travel: swim steering by the look direction, and the creative flight wrapper (gravity is thrown away and the
+// Swim steering by the look direction, and the creative flight wrapper (gravity is thrown away and the
 // vertical velocity decays by 0.6 a tick); LivingEntity.travel picks the medium.
 void Player::travel(Vec3 input) {
     if (isSwimming()) {
@@ -383,7 +383,7 @@ void Player::updateBob() {
     bob_ += (target - bob_) * 0.4f;
 }
 
-// LocalPlayer.aiStep and everything it calls, in order.
+// The player's tick and everything it calls, in order.
 void Player::aiStep(const PlayerInput& input) {
     if (sprintTriggerTime_ > 0) --sprintTriggerTime_;
     const bool wasJumping = keys_.jump;
@@ -435,7 +435,7 @@ void Player::aiStep(const PlayerInput& input) {
         }
     }
     startedGliding = false;
-    if (keys_.jump && !toggled && !wasJumping && !onClimbable() && tryToStartFallFlying()) startedGliding = true;  // LocalPlayer.aiStep: a fresh jump in the air opens the wings
+    if (keys_.jump && !toggled && !wasJumping && !onClimbable() && tryToStartFallFlying()) startedGliding = true;  // A fresh jump in the air opens the wings
     if (inWater && keys_.shift && !flying) vy += -0.03999999910593033;  // sink
     if (flying) {
         const int dy = (keys_.shift ? -1 : 0) + (keys_.jump ? 1 : 0);

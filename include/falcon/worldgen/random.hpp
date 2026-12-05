@@ -37,7 +37,7 @@ struct Seed128 {
 // MD5 (RFC 1321) of a byte string.
 [[nodiscard]] std::array<std::uint8_t, 16> md5(const void* data, std::size_t size);
 
-// Mth.getSeed(x, y, z): the seed of the block-position random sources.
+// The seed of the block-position random sources.
 [[nodiscard]] std::int64_t mthGetSeed(std::int32_t x, std::int32_t y, std::int32_t z);
 
 // java.lang.String.hashCode over UTF-16 code units of the UTF-8 text `s`.

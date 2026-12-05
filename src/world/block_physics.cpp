@@ -60,7 +60,7 @@ void BlockPhysics::runScheduled(int x, int y, int z) {
     }
 }
 
-// FallingBlock.tick / LavaFluid.randomTick: the game picks a few blocks at random in every section of the loaded chunks near the player each tick; here the
+// The game picks a few blocks at random in every section of the loaded chunks near the player each tick; here the
 // only thing that needs it is lava starting fires, so those are what this looks for.
 void BlockPhysics::randomTicks() {
     if (!host_.player) return;
@@ -113,7 +113,7 @@ void BlockPhysics::spawnFalling(Block b, double x, double y, double z) {
     falling_.push_back(e);
 }
 
-// FallingBlock.tick: when the block below is free the block becomes a falling entity (and the cell it leaves is air).
+// When the block below is free the block becomes a falling entity (and the cell it leaves is air).
 void BlockPhysics::tryFall(int x, int y, int z) {
     const Block b = block(x, y, z);
     if (!behaviours_->isFallable(registry_.state(b).block) || y < kMinY) return;
@@ -274,7 +274,7 @@ bool BlockPhysics::fireCanSurvive(Block fire, int x, int y, int z, const Reader&
     return under.has(kStateFullCollision) || under.has(kStateOpaqueCube) || validFireLocation(x, y, z, at);  // FireBlock.canSurvive
 }
 
-// FireBlock.getStateForPlacement: the flames on a side show where something burns, unless the fire stands on a floor.
+// The flames on a side show where something burns, unless the fire stands on a floor.
 Block BlockPhysics::fireWithAge(int x, int y, int z, int age, const Reader& at) const {
     if (fireBlock_ < 0) return Block::Air;
     Block fire = registry_.with(registry_.defaultState(fireBlock_), "age", std::to_string(std::clamp(age, 0, 15)));
@@ -302,7 +302,7 @@ bool BlockPhysics::canPlaceFireAt(int x, int y, int z) const {  // BaseFireBlock
     return fireCanSurvive(fireStateAt(x, y, z), x, y, z, at);
 }
 
-int BlockPhysics::igniteOddsAround(int x, int y, int z) const {  // FireBlock.getIgniteOdds(level, pos): only an empty cell can catch
+int BlockPhysics::igniteOddsAround(int x, int y, int z) const {  // Only an empty cell can catch
     if (!registry_.isAir(block(x, y, z))) return 0;
     static constexpr int kDir[6][3] = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
     int best = 0;
@@ -314,7 +314,7 @@ int BlockPhysics::igniteOddsAround(int x, int y, int z) const {  // FireBlock.ge
     return best;
 }
 
-// FireBlock.checkBurnOut: a block next to the fire may catch (becoming fire) or burn away; TNT that does goes off.
+// A block next to the fire may catch (becoming fire) or burn away; TNT that does goes off.
 void BlockPhysics::checkBurnOut(int x, int y, int z, int chance, int age) {
     const Block b = block(x, y, z);
     const int index = registry_.state(b).block;
@@ -390,7 +390,7 @@ void BlockPhysics::fireTick(int x, int y, int z) {
     }
 }
 
-// LavaFluid.randomTick: lava sets fire to the air above it where something near burns, and to flammable blocks next to it.
+// Lava sets fire to the air above it where something near burns, and to flammable blocks next to it.
 void BlockPhysics::lavaRandomTick(int x, int y, int z) {
     const auto flammable = [this](int a, int b, int c) { return registry_.state(block(a, b, c)).has(kStateIgnitedByLava); };
     const int i = nextInt(3);

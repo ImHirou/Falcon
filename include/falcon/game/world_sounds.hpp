@@ -4,7 +4,7 @@
 
 namespace falcon {
 
-// When the player's feet make a step sound (Entity.applyMovementEmissionAndPlaySound): the distance walked, times 0.6, adds up in `moveDist`; a sound is
+// When the player's feet make a step sound: the distance walked, times 0.6, adds up in `moveDist`; a sound is
 // due once it is past `nextStep`, and after a sound the next one is due at the next whole number. (A jump that lands counts: the distance walked
 // in the air was added while no sound could play, so it is due the moment the feet touch down.)
 class StepClock {
@@ -35,7 +35,7 @@ struct SoundMix {
 // A footstep, and the muffled one under water.
 [[nodiscard]] inline SoundMix stepMix(float typeVolume, float typePitch) { return {typeVolume * 0.15f, typePitch}; }
 [[nodiscard]] inline SoundMix mutedStepMix(float typeVolume, float typePitch) { return {typeVolume * 0.05f, typePitch * 0.8f}; }
-// Landing hard (LivingEntity.playBlockFallSound).
+// Landing hard.
 [[nodiscard]] inline SoundMix fallMix(float typeVolume, float typePitch) { return {typeVolume * 0.5f, typePitch * 0.75f}; }
 
 // The player's cry when a fall hurts: a small one up to 4 points of damage, a big one above.

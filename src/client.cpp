@@ -998,7 +998,7 @@ int Client::run() {
         };
         if (session != nullptr) {
             // The inventory leaves the world running behind it (singleplayer does not pause for it): only the player cannot steer.
-            // A server's world never pauses: in the game Minecraft.isPaused() is false when there is no singleplayer server, so the
+            // A server's world never pauses: the game only pauses a singleplayer world, so the
             // pause menu, the options and every other screen leave the level running (the player can still be hit, the server still
             // expects a tick). Only singleplayer stops for the screens that do not ask to keep going.
             const bool keepTicking = !activeSteering && (screens.back()->keepsWorldTicking() || session->isRemote());

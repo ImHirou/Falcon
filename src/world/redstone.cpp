@@ -82,7 +82,7 @@ bool Redstone::sturdy(Block b) const {
     return s.has(kStateFullCollision) || s.has(kStateOpaqueCube);
 }
 
-// BlockBehaviour.isRedstoneConductor: a solid block (not the block of redstone, not a machine part) carries power through itself.
+// A solid block (not the block of redstone, not a machine part) carries power through itself.
 bool Redstone::conductor(Block b) const {
     const Kind k = kindOf(b);
     return registry_.state(b).has(kStateOpaqueCube) && k != kRedstoneBlock && k != kObserver;

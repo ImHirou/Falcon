@@ -1046,7 +1046,7 @@ void WorldRenderer::setBreakImages(const std::vector<Image>& stages) {
     for (const Image& image : stages) breakTextures_.emplace_back(image, FilterMode::Nearest);
 }
 
-// LevelRenderer's crumbling layer: the block's own shape drawn again with destroy_stage_N, blended as (DST_COLOR, SRC_COLOR) so a grey picture leaves the
+// The crumbling layer: the block's own shape drawn again with destroy_stage_N, blended as (DST_COLOR, SRC_COLOR) so a grey picture leaves the
 // block as it is and the dark cracks darken it. It lies a hair off the faces. (The game uses the block's model quads; this uses the outline boxes, which
 // are the same for a full block and close for the rest.)
 void WorldRenderer::drawBreakOverlay(const Camera& camera, int framebufferWidth, int framebufferHeight, int x, int y, int z, int stage) {

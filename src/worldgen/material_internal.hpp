@@ -146,7 +146,7 @@ struct MaterialSystem::Impl {
     };
 
     [[nodiscard]] Block bandAt(int x, int y, int z) const {
-        // Math.round(noise * 4.0f): a float multiply, rounded half up
+        // A float multiply, rounded half up
         const float scaled = clayOffsetNoise->get(static_cast<double>(x), 0.0, static_cast<double>(z)) * 4.0f;
         const int off = static_cast<int>(std::floor(static_cast<double>(scaled) + 0.5));
         return bands[static_cast<std::size_t>(floorMod(y + off + kBandCount, kBandCount))];

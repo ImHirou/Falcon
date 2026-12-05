@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-// The local player's physics, ported from the game's own tick: LocalPlayer.aiStep (keys, sprint, flight),
+// The local player's physics, tick by tick: the keys, sprint, flight,
 // LivingEntity.aiStep (jump, travel), Entity.move / collide (blocks, step-up), the fluids and the pose. Float and
 // double are used exactly where the game uses them: positions, velocities and fall distance are doubles; input, speed,
 // friction, drag, rotation and the attribute casts are floats. Section numbers in comments refer to the research
@@ -24,7 +24,7 @@ Block Player::blockAt(int bx, int by, int bz) const { return level_->block(bx, b
 
 Block Player::blockAtFeet() const { return blockAt(mthFloor(x), mthFloor(y), mthFloor(z)); }
 
-// Entity.getInBlockState: the block at the feet, looked up once per tick.
+// The block at the feet, looked up once per tick.
 Block Player::inBlockState() {
     if (!inBlockValid_) {
         inBlock_ = blockAtFeet();
@@ -68,7 +68,7 @@ bool Player::isFree(double dx, double dy, double dz) const {
 
 bool Player::canFitIn(PlayerPose p) const { return noCollision(makeBox(x, y, z, dimensionsOf(p)).deflated(1.0E-7)); }
 
-// Level.findSupportingBlock: of the blocks the probe touches, the one whose middle is closest to the player; a tie goes
+// Of the blocks the probe touches, the one whose middle is closest to the player; a tie goes
 // to the one with the larger (y, z, x).
 std::optional<Player::BlockPos> Player::findSupportingBlock(const Aabb& probe) const {
     std::optional<BlockPos> best;
@@ -109,7 +109,7 @@ void Player::checkSupportingBlock(bool ground, const Vec3* movement) {
     }
 }
 
-// Entity.getOnPos: the block under the feet that counts for friction and the like.
+// The block under the feet that counts for friction and the like.
 Player::BlockPos Player::getOnPos(float offset) const {
     if (supporting_) {
         const BlockPos p = *supporting_;
@@ -147,7 +147,7 @@ Player::Vec3 Player::collideWithShapes(Vec3 v, const Aabb& box, const std::vecto
     return allowed;
 }
 
-// Entity.collide: the move the blocks allow, and a step up onto a ledge of up to the step height.
+// The move the blocks allow, and a step up onto a ledge of up to the step height.
 Player::Vec3 Player::collide(Vec3 delta) const {
     const Aabb box = boundingBox();
     std::vector<Collider> shapes;
@@ -197,7 +197,7 @@ bool Player::canFallAtLeast(double dx, double dz, double h) const {
     return noCollision({box.minX + 1.0E-7 + dx, box.minY - h - 1.0E-7, box.minZ + 1.0E-7 + dz, box.maxX - 1.0E-7 + dx, box.minY, box.maxZ - 1.0E-7 + dz});
 }
 
-// Player.maybeBackOffFromEdge: sneaking never walks off a ledge higher than the step height.
+// Sneaking never walks off a ledge higher than the step height.
 Player::Vec3 Player::maybeBackOffFromEdge(Vec3 delta) const {
     const float step = static_cast<float>(attributes.stepHeight);
     if (flying || delta.y > 0.0 || !keys_.shift) return delta;
@@ -229,7 +229,7 @@ Player::Vec3 Player::maybeBackOffFromEdge(Vec3 delta) const {
     return {dx, delta.y, dz};
 }
 
-// LocalPlayer.isHorizontalCollisionMinor: a bump that still leaves the player moving (within 8 degrees) along the
+// A minor collision: a bump that still leaves the player moving (within 8 degrees) along the
 // direction of the keys does not stop a sprint.
 bool Player::isHorizontalCollisionMinor(const Vec3& actual) const {
     const float s = mthSin(yaw * kDegToRad);
@@ -247,7 +247,7 @@ bool Player::isHorizontalCollisionMinor(const Vec3& actual) const {
 
 // Entity.getBlockSpeedFactor (soul sand, honey) as the player sees it.
 float Player::blockSpeedFactor() {
-    if (flying || fallFlying) return 1.0f;  // (Player.getBlockSpeedFactor)
+    if (flying || fallFlying) return 1.0f;  // 
     const BlockRegistry& registry = blockRegistry();
     const Block here = blockAtFeet();
     float f = registry.state(here).speedFactor;
@@ -260,7 +260,7 @@ float Player::blockSpeedFactor() {
     return f + efficiency * (1.0f - f);
 }
 
-// Entity.move(SELF, delta): collide, set the position and the flags, land, and slow down on soul sand.
+// Collide, set the position and the flags, land, and slow down on soul sand.
 void Player::moveSelf(Vec3 delta) {
     const double x0 = x;
     const double z0 = z;
@@ -302,7 +302,7 @@ void Player::moveSelf(Vec3 delta) {
         vx *= static_cast<double>(f);
         vz *= static_cast<double>(f);
     }
-    // LocalPlayer.move: the distance walked, for the view bob.
+    // The distance walked, for the view bob.
     const float dxf = static_cast<float>(x - x0);
     const float dzf = static_cast<float>(z - z0);
     walkDist_ += std::sqrt(dxf * dxf + dzf * dzf) * 0.6f;
@@ -340,7 +340,7 @@ void Player::checkFallDamage(double movedY, Block landedOn) {
     resetFallDistance();
 }
 
-// Entity.restituteMovementAfterCollisions: what a collision does to the velocity (0 on the blocked axes, or a bounce).
+// What a collision does to the velocity (0 on the blocked axes, or a bounce).
 void Player::restituteMovementAfterCollisions(Block landedOn, bool xCol, bool zCol, const Vec3& actual) {
     const bool suppress = keys_.shift;
     double bounce = suppress ? 0.0 : attributes.bounciness;
@@ -470,7 +470,7 @@ void Player::applyWaterCurrent() {
     vz += push[2];
 }
 
-// Entity.updateSwimming: sprinting in water swims (the body lies down); it ends when the water does.
+// Sprinting in water swims (the body lies down); it ends when the water does.
 void Player::updateSwimming() {
     if (flying) {
         swimming_ = false;
@@ -502,7 +502,7 @@ void Player::setPose(PlayerPose p) {
     eyeHeight_ = dimensionsOf(p).eye;  // refreshDimensions: the body changes at once; the camera eases
 }
 
-// Player.updatePlayerPose: crouch while shift is held (or while there is no room to stand), swim when swimming, and
+// Crouch while shift is held (or while there is no room to stand), swim when swimming, and
 // crawl where even a crouch does not fit.
 void Player::updatePlayerPose() {
     if (!canFitIn(PlayerPose::Swimming)) return;
@@ -527,7 +527,7 @@ void Player::tick(const PlayerInput& input, const Level& level) {
     // Camera.tick: the camera's eye height eases halfway to the body's every tick.
     cameraEyeHeightOld_ = cameraEyeHeight_;
     cameraEyeHeight_ += (eyeHeight_ - cameraEyeHeight_) * 0.5f;
-    // Entity.commonTick: remember where we were.
+    // Remember where we were.
     xo = x;
     yo = y;
     zo = z;
@@ -550,7 +550,7 @@ void Player::tick(const PlayerInput& input, const Level& level) {
         fallFlyTicks = 0;
     }
     fallFlyTicks = fallFlying ? fallFlyTicks + 1 : 0;  // LivingEntity.tick
-    if (fallFlying && rocketBoostTicks > 0) {          // FireworkRocketEntity.tick: a rocket attached to a glider pushes it toward where it looks
+    if (fallFlying && rocketBoostTicks > 0) {          // A rocket attached to a glider pushes it toward where it looks
         const auto look = lookVector();
         vx += look[0] * 0.1 + (look[0] * 1.5 - vx) * 0.5;
         vy += look[1] * 0.1 + (look[1] * 1.5 - vy) * 0.5;

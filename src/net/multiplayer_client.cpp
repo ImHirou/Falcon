@@ -594,7 +594,7 @@ void MultiplayerClient::tickPlayers() {
         const bool player = isPlayerEntity(p);
         p.usingTicks = (p.livingFlags & 1) != 0 ? p.usingTicks + 1 : 0;
         if (player) p.cloak.tick(p.x, p.y, p.z, dx, dz, p.onGround && (p.entityFlags & 0x80) == 0 && p.pose != 3);  // ClientAvatarState.tick: the cape
-        // LivingEntity.updateSwingTime: a swing takes six ticks
+        // A swing takes six ticks
         p.swingO = p.swing;
         if (p.swinging) {
             if (++p.swingTicks >= 6) {
@@ -605,7 +605,7 @@ void MultiplayerClient::tickPlayers() {
             p.swingTicks = 0;
         }
         p.swing = static_cast<float>(p.swingTicks) / 6.0f;
-        if (player) {  // LivingEntity.tick and tickHeadTurn: the body turns toward the way it walks (backwards when the walk is more against the look than with it),
+        if (player) {  // The body turns toward the way it walks (backwards when the walk is more against the look than with it),
                        // at three tenths of the way a tick, and never more than 50 degrees from where they look; an arm swing turns it to the look
             float target = p.bodyYaw;
             if (static_cast<float>(dx * dx + dz * dz) > 0.0025000002f) {
@@ -617,12 +617,12 @@ void MultiplayerClient::tickPlayers() {
             p.bodyYaw += wrap(target - p.bodyYaw) * 0.3f;
             const float off = wrap(p.yaw - p.bodyYaw);
             if (std::abs(off) > 50.0f) p.bodyYaw += off - (off > 0.0f ? 1.0f : off < 0.0f ? -1.0f : 0.0f) * 50.0f;
-            // Player.updateSwimAmount: into the swimming pose and out of it at 0.09 a tick
+            // Into the swimming pose and out of it at 0.09 a tick
             p.swimAmountO = p.swimAmount;
             p.swimAmount = p.pose == 3 ? std::min(1.0f, p.swimAmount + 0.09f) : std::max(0.0f, p.swimAmount - 0.09f);
             const bool gliding = (p.entityFlags & 0x80) != 0;
             p.fallFlyingTicks = gliding ? p.fallFlyingTicks + 1 : 0;
-            // ElytraAnimationState.tick: the wings go toward where they are held (folded, spread by the dive, or tucked in when crouching) by three tenths a tick
+            // The wings go toward where they are held (folded, spread by the dive, or tucked in when crouching) by three tenths a tick
             p.elytraXO = p.elytraX;
             p.elytraYO = p.elytraY;
             p.elytraZO = p.elytraZ;
@@ -644,7 +644,7 @@ void MultiplayerClient::tickPlayers() {
         }
         if (p.hurtTime > 0) --p.hurtTime;
         if (p.dying) ++p.deathTime;
-        // LivingEntity.calculateEntityAnimation: how far it walked this tick sets how hard the legs swing
+        // How far it walked this tick sets how hard the legs swing
         p.walkSpeedO = p.walkSpeed;
         p.walkSpeed += (std::min(static_cast<float>(std::sqrt(dx * dx + dz * dz)) * 4.0f, 1.0f) - p.walkSpeed) * 0.4f;
         p.walkPosition += p.walkSpeed;
@@ -796,7 +796,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             const float pitch = r.f32();
             const bool relativeX = r.boolean();
             if (!r.ok) break;
-            // ClientPacketListener.handleRotatePlayer: PositionMoveRotation.calculateAbsolute adds an angle to the player's own; the pitch is then clamped.
+            // PositionMoveRotation.calculateAbsolute adds an angle to the player's own; the pitch is then clamped.
             const MoveState now = h.self ? h.self() : MoveState{};
             const float y = relativeY ? now.yaw + yaw : yaw;
             const float x = std::clamp(relativeX ? now.pitch + pitch : pitch, -90.0f, 90.0f);
@@ -1178,7 +1178,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             tabFooter_ = readComponent(r);
             break;
         }
-        // The scoreboard (ClientboundSetObjectivePacket and the rest of net.minecraft.world.scores): what a server's sidebar, its hearts and numbers
+        // The scoreboard: what a server's sidebar, its hearts and numbers
         // and its per-player scores are made of. Everything after the part that is shown (the criteria, the render type, a number format) is left unread.
         case 108: {  // set_objective: the name, then the method (0 add, 2 change, 1 remove)
             const std::string name = r.string();
@@ -1532,7 +1532,7 @@ void MultiplayerClient::handlePlay(const Packet& p, RemoteHandler& h) {
             const int id = r.varint();
             const int action = r.u8();
             const auto it = players_.find(id);
-            if (it != players_.end() && (action == 0 || action == 3)) {  // LivingEntity.swing: a swing that is past its middle (or none) starts over
+            if (it != players_.end() && (action == 0 || action == 3)) {  // A swing that is past its middle (or none) starts over
                 RemotePlayer& e = it->second;
                 if (!e.swinging || e.swingTicks >= 3 || e.swingTicks < 0) {
                     e.swingTicks = -1;

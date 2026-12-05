@@ -9,7 +9,7 @@
 
 namespace falcon {
 
-// ItemStack.getHoverName: the anvil name if there is one, else the name of the item ("Diamond Pickaxe") in the player's language.
+// The anvil name if there is one, else the name of the item ("Diamond Pickaxe") in the player's language.
 [[nodiscard]] std::string itemDisplayName(const ItemStack& stack, const Language& language);
 
 // The same name as styled text: a custom name with the colours it came with (in italics, as the game shows it), else the

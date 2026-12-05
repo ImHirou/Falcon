@@ -5,13 +5,13 @@
 #include <cmath>
 
 // GameSession: using an item that takes time (eating and drinking): the use starts with the click and ends when the key is let go, the hotbar slot is changed or the time runs out
-// (LivingEntity.startUsingItem / updatingUsingItem / completeUsingItem and the Consumable component, from the 26.3 bytecode).
+// (starting, updating and finishing the use of an item, with what each item can be used for).
 
 namespace falcon {
 
 using namespace session;
 
-// Consumable.canConsume: food only when the player is hungry (or the food can always be eaten, or it is creative mode); anything else (a potion, milk) always.
+// Food only when the player is hungry (or the food can always be eaten, or it is creative mode); anything else (a potion, milk) always.
 bool GameSession::canConsume(const ItemStack& stack) const {
     if (stack.isEmpty() || !stack.type().consumable) return false;
     if (const auto& food = stack.type().food) return creative() || food->canAlwaysEat || vitals_.food < 20;
@@ -37,7 +37,7 @@ void GameSession::stopUsingItem() {
     usedOffhand_ = false;
 }
 
-// Consumable.emitParticlesAndSounds: a bite is quiet or loud by chance with a pitch around 1, a sip is quiet with a pitch of 0.9 to 1. (The crumbs that fly from a bite are not drawn.)
+// A bite is quiet or loud by chance with a pitch around 1, a sip is quiet with a pitch of 0.9 to 1. (The crumbs that fly from a bite are not drawn.)
 void GameSession::emitUseEffects(const ItemType& type) {
     const bool drink = type.consumeAnimation == "drink";
     const float volume = drink ? 0.5f : (randomFloat() < 0.5f ? 0.5f : 1.0f);
@@ -65,7 +65,7 @@ void GameSession::tickUsingItem() {
     completeUsingItem();
 }
 
-// Consumable.onConsume and FoodProperties.onConsume: the last bite, the food (and the sound of it), the burp, and one of the stack is gone (a potion leaves its bottle, a stew its
+// The last bite, the food (and the sound of it), the burp, and one of the stack is gone (a potion leaves its bottle, a stew its
 // bowl); creative mode uses nothing up. The effects a food or a potion carries (regeneration, hunger, ...) are not applied: there are no effects yet.
 void GameSession::completeUsingItem() {
     ItemStack& held = inventory_.item(usedSlot_);

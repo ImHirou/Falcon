@@ -98,7 +98,7 @@ struct ComponentIds {
     std::unordered_map<int, ComponentKind> kinds;  // by the component type's number: every type of the game's registry that can be read
 };
 
-// An item stack as the network writes it (ItemStack.OPTIONAL_STREAM_CODEC): the count, the item's number, then the components that differ from the item's own.
+// An item stack as the network writes it: the count, the item's number, then the components that differ from the item's own.
 // `known` turns false when a component that cannot be read was met: the stack is then what was read of it, and the reader is not after it.
 [[nodiscard]] ItemStack readItemStack(Reader& r, const ComponentIds& ids, bool& known);
 // Steps over one particle (its type's number, then its data) and over a resolvable profile (a player head's, or the skin of a mannequin).

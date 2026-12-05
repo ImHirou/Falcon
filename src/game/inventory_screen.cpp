@@ -40,7 +40,7 @@ void InventoryScreen::drawLabels(GuiGraphics& g, int, int) {
 namespace {
 constexpr int kBookWidth = 147, kBookHeight = 166;
 constexpr int kBookGridX = 11, kBookGridY = 31, kBookCell = 25;
-// InventoryScreen.getRecipeBookButtonPosition: leftPos + 104, height / 2 - 22 (the empty row under the crafting label, beside the player).
+// LeftPos + 104, height / 2 - 22 (the empty row under the crafting label, beside the player).
 constexpr int kBookButtonX = 104, kBookButtonY = 61, kBookButtonWidth = 20, kBookButtonHeight = 18;
 constexpr int kBookShift = 77;  // how far the window steps right to leave room for the page
 constexpr int kPageArrowY = 137, kPageArrowWidth = 23, kPageArrowHeight = 13;
@@ -153,7 +153,7 @@ void InventoryScreen::slotClicked(const SlotView* view, int slotId, int button, 
 // Creative
 
 namespace {
-std::string g_lastTab = "minecraft:building_blocks";  // CreativeModeInventoryScreen.selectedTab: the tab stays when the screen is closed
+std::string g_lastTab = "minecraft:building_blocks";  // The tab stays when the screen is closed
 }
 
 CreativeScreen::CreativeScreen(ScreenNavigator& navigator, ScreenServices& services) : ContainerScreen(navigator, services, 195, 136) {
@@ -262,7 +262,7 @@ void CreativeScreen::slotClicked(const SlotView* view, int slotId, int button, C
     logic_->slotClicked(view, slotId, button, type, slotId == kOutsideSlot);
 }
 
-// CreativeModeInventoryScreen.getTooltipFromContainerItem: the plain tooltip, then the names of the tabs the item is in in blue
+// The plain tooltip, then the names of the tabs the item is in in blue
 // (not when a tab of its own lists it and the cursor is over that tab's grid), and in the search tab the item tags a "#" search found.
 std::vector<TooltipLine> CreativeScreen::tooltipLines(const SlotView& view) {
     const ItemStack& stack = view.slot->getItem();

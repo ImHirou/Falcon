@@ -79,7 +79,7 @@ struct RemotePlayer {
     double sx = 0, sy = 0, sz = 0;
     float syaw = 0, spitch = 0, sheadYaw = 0;
     int lerpSteps = 0, headSteps = 0;
-    float bodyYaw = 0, bodyYawO = 0;  // where a player's body faces (LivingEntity.yBodyRot): it follows the way they walk, the head turns on it
+    float bodyYaw = 0, bodyYawO = 0;  // Where a player's body faces: it follows the way they walk, the head turns on it
     // What is held and worn, by EquipmentSlot (the game's order): main hand, off hand, feet, legs, chest, head.
     std::array<ItemStack, 6> equipment;
     bool onGround = true;
@@ -96,7 +96,7 @@ struct RemotePlayer {
     int livingFlags = 0;
     int skinParts = 0x7F;
     bool mainArmLeft = false;
-    // Worked out each tick like the game does: how far into the swimming pose (Player.swimAmount), how long it has glided, how the elytra's wings are held (ElytraAnimationState),
+    // Worked out each tick like the game does: how far into the swimming pose, how long it has glided, how the elytra's wings are held (ElytraAnimationState),
     // the red flash of a hit and how long it has been dying.
     float swimAmount = 0.0f, swimAmountO = 0.0f;
     int fallFlyingTicks = 0;
@@ -112,7 +112,7 @@ struct RemotePlayer {
     float walkPosition = 0.0f, walkSpeed = 0.0f, walkSpeedO = 0.0f;
     bool hasSleepPos = false;  // the bed it sleeps in (entity data 14): the block of the bed
     int sleepX = 0, sleepY = 0, sleepZ = 0;
-    int usingTicks = 0;  // how long it has been using an item (LivingEntity.getTicksUsingItem): the drawing of a crossbow goes by it
+    int usingTicks = 0;  // How long it has been using an item: the drawing of a crossbow goes by it
     CloakState cloak;  // where its cape hangs from and how it has walked (the cape sways by them)
 };
 
@@ -169,7 +169,7 @@ struct RemoteHandler {
     // The server turns the player (ClientboundPlayerRotationPacket): the angles are already absolute, a relative one having been added to the player's own.
     std::function<void(float yaw, float pitch)> rotate;
     // set_entity_motion for the player's own entity: knockback, an explosion, a piston, water pushing: the server's velocity
-    // for the body, which the client then moves by (LivingEntity.setDeltaMovement). Without it the two drift apart and an
+    // For the body, which the client then moves by. Without it the two drift apart and an
     // anti-cheat that predicts movement rubber-bands the player back.
     std::function<void(double vx, double vy, double vz)> velocity;
     std::function<void(ChunkPos, std::shared_ptr<Chunk>)> chunk;
@@ -238,7 +238,7 @@ public:
     }
     void setComponentIds(const ComponentIds& ids) { componentIds_ = ids; }
     void setAccount(const Account& account) { account_ = account; }  // before start()
-    // What ServerboundClientInformationPacket tells the server (LocalPlayer's options): the view distance the server sends chunks for, the language,
+    // What ServerboundClientInformationPacket tells the server (the client's options): the view distance the server sends chunks for, the language,
     // the chat visibility (0 full, 1 system, 2 hidden), the skin parts (bit 0 cape, 1 jacket, 2/3 sleeves, 4/5 pants, 6 hat), the main hand
     // (0 left, 1 right) and the particles (0 all, 1 decreased, 2 minimal).
     struct ClientInformation {

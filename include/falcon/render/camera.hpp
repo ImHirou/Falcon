@@ -92,7 +92,7 @@ struct Frustum {
     return v;
 }
 
-// The game's view bobbing (GameRenderer.bobView): a shift in view space, a roll about the view direction and a tilt about
+// The game's view bobbing: a shift in view space, a roll about the view direction and a tilt about
 // the horizontal axis, applied before the camera's own rotation. Angles in degrees.
 [[nodiscard]] inline Matrix4f bobTransform(float x, float y, float rollDegrees, float pitchDegrees) {
     const float roll = rollDegrees * 0.017453292f;

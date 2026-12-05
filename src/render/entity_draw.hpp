@@ -130,7 +130,7 @@ inline Xf rotZ(double a) {
     f.m[1][1] = c;
     return f;
 }
-// ModelPart.translateAndRotate: the part's offset, then Quaternionf.rotationZYX(z, y, x) (x first), then its scale.
+// The part's offset, then Quaternionf.rotationZYX(z, y, x) (x first), then its scale.
 inline Xf partTransform(const EntityPart& p) {
     return mul(translation({p.offset[0] / 16.0, p.offset[1] / 16.0, p.offset[2] / 16.0}),
                mul(rotZ(p.rotation[2]), mul(rotY(p.rotation[1]), mul(rotX(p.rotation[0]), scaling({p.scale[0], p.scale[1], p.scale[2]})))));

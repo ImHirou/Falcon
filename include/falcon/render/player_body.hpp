@@ -15,7 +15,7 @@ namespace falcon {
 
 class ResourceManager;
 
-// How an arm is held (HumanoidModel.ArmPose): by what is in the hand and what the player is doing with it.
+// How an arm is held: by what is in the hand and what the player is doing with it.
 enum class ArmPose : std::uint8_t { Empty, Item, Block, BowAndArrow, ThrowTrident, Spyglass, TootHorn, Brush, CrossbowHold, CrossbowCharge, Eating, Drinking };
 
 // How the player's body stands and moves this frame (what the game's player renderer and PlayerModel.setupAnim work from).

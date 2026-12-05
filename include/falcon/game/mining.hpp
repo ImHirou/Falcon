@@ -21,11 +21,11 @@ public:
 
     // ToolComponent.getMiningSpeed: the first rule of the tool that names the block and has a speed, else 1 (a bare hand, or a tool that is no tool for this block).
     [[nodiscard]] float toolSpeed(const ItemStack& tool, Block block) const;
-    // Player.hasCorrectToolForDrops: a block that needs no tool always is; otherwise the first rule that names the block and says (true or false) decides.
+    // A block that needs no tool always is; otherwise the first rule that names the block and says (true or false) decides.
     [[nodiscard]] bool correctForDrops(const ItemStack& tool, Block block) const;
-    // Player.getDestroySpeed: the tool's speed, a fifth of it when the digger is not on the ground, another fifth with the eyes under water.
+    // The tool's speed, a fifth of it when the digger is not on the ground, another fifth with the eyes under water.
     [[nodiscard]] float destroySpeed(const ItemStack& tool, Block block, bool onGround, bool eyesInWater) const;
-    // BlockBehaviour.getDestroyProgress: how much of the block one tick of digging removes (0 for an unbreakable block, enormous for hardness 0).
+    // How much of the block one tick of digging removes (0 for an unbreakable block, enormous for hardness 0).
     [[nodiscard]] float progressPerTick(const ItemStack& tool, Block block, bool onGround, bool eyesInWater) const;
     [[nodiscard]] float hardness(Block block) const { return registry_.state(block).hardness; }
 
@@ -36,7 +36,7 @@ private:
     const BlockTags& tags_;
 };
 
-// The share of a block one tick removes (BlockBehaviour.getDestroyProgress): speed / hardness / 30 (100 when the tool is wrong), 0 when it cannot be broken.
+// The share of a block one tick removes: speed / hardness / 30 (100 when the tool is wrong), 0 when it cannot be broken.
 [[nodiscard]] inline float destroyProgress(float hardness, float speed, bool correctTool) {
     if (hardness < 0.0f) return 0.0f;
     if (hardness == 0.0f) return 1.0e9f;

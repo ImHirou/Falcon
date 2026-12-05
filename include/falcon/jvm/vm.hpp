@@ -293,7 +293,7 @@ public:
     [[nodiscard]] std::string describe(Value v, char kind, int depth = 0);
     [[nodiscard]] std::string describeObject(Object* o, int depth = 0);
     [[nodiscard]] Object* makeShim(const std::string& className, const std::string& origin = {});
-    // The one Minecraft (the client) every mod sees: Minecraft.getInstance(), the same each time.
+    // The one client instance every mod sees, the same each time.
     [[nodiscard]] Object* client();
     // A field of a stand-in: made the first time it is read (an object for a reference, zero for the rest), and the same after.
     [[nodiscard]] Value shimField(Object* o, const std::string& name, const std::string& desc);

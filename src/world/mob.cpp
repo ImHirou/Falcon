@@ -79,7 +79,7 @@ const std::vector<MobSpecies>& makeSpecies() {
     return table;
 }
 
-float scaleForDifficulty(float damage, int difficulty) {  // LivingEntity.hurtServer: what a mob's hit does on each difficulty
+float scaleForDifficulty(float damage, int difficulty) {  // What a mob's hit does on each difficulty
     if (difficulty <= 0) return 0.0f;
     if (difficulty == 1) return std::min(damage / 2.0f + 1.0f, damage);
     if (difficulty == 3) return damage * 3.0f / 2.0f;
@@ -243,7 +243,7 @@ int Mobs::pick(const std::array<double, 3>& eye, const std::array<double, 3>& lo
 // ---------------------------------------------------------------------------------------------------------------
 // Hurting and dying
 
-// LivingEntity.knockback: half of what it moved at is kept, and it is pushed away from (towardX, towardZ), the direction of what pushes it; up too, when it stands on the ground.
+// Half of what it moved at is kept, and it is pushed away from (towardX, towardZ), the direction of what pushes it; up too, when it stands on the ground.
 void Mobs::push(int id, float strength, double towardX, double towardZ) {
     Mob* m = find(id);
     if (m == nullptr || strength <= 0.0f) return;
@@ -259,7 +259,7 @@ bool Mobs::hurt(int id, float amount, double fromX, double fromZ, float knockbac
     Mob* m = find(id);
     if (m == nullptr || m->dead() || amount <= 0.0f) return false;
     float applied = amount;
-    if (m->invulnerable > 10) {  // LivingEntity.hurtServer: in the half second after a hit only a stronger one counts, for the difference
+    if (m->invulnerable > 10) {  // In the half second after a hit only a stronger one counts, for the difference
         if (amount <= m->lastHurt) return false;
         applied = amount - m->lastHurt;
         m->lastHurt = amount;
@@ -911,7 +911,7 @@ void Mobs::tickMob(Mob& m, const MobTick& in) {
         } else {
             const float blockFriction = m.onGround ? registry.state(level.block(fl(m.x), fl(m.y - 0.500001), fl(m.z))).friction : 1.0f;
             const double friction = static_cast<double>(blockFriction) * 0.91;
-            // LivingEntity.getFrictionInfluencedSpeed: on slippery ground (more than 0.6) the speed is cut by the cube of the BLOCK's friction (not of the block's times 0.91); in the air 0.02.
+            // On slippery ground (more than 0.6) the speed is cut by the cube of the BLOCK's friction (not of the block's times 0.91); in the air 0.02.
             const double groundSpeed = blockFriction > 0.6f ? static_cast<double>(speed) * (0.21600002 / (static_cast<double>(blockFriction) * blockFriction * blockFriction)) : static_cast<double>(speed);
             const double accel = (m.onGround ? groundSpeed : 0.02) * input;
             m.vx += fx * accel;

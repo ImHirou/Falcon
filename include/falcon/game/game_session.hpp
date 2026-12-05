@@ -185,7 +185,7 @@ public:
     // What the bars show (nothing changes health, food or experience yet, see Vitals); `--vitals` sets it for screenshots.
     void setVitals(const Vitals& vitals) { vitals_ = vitals; }
     [[nodiscard]] const Vitals& vitals() const { return vitals_; }
-    // Whether the game mode may be changed from here (Minecraft.canSwitchGameMode plus the /gamemode permission): the world has cheats
+    // Whether the game mode may be changed from here (the world has cheats and the player has the /gamemode permission): the world has cheats
     // on (Create New World: Allow Cheats).
     [[nodiscard]] bool canSwitchGameMode() const { return ready_ && info_.allowCommands; }
 
@@ -241,7 +241,7 @@ public:
         dayTime_ = ticks;
         if (freeze) timeFrozen_ = true;
     }
-    // Player.drop: puts a stack in the world at the player's hands, thrown the way they look (or, for what is lost at death, scattered at random).
+    // Puts a stack in the world at the player's hands, thrown the way they look (or, for what is lost at death, scattered at random).
     void dropFromPlayer(const ItemStack& stack, bool scatter = false);
 
     // ---- health ----
@@ -314,8 +314,8 @@ private:
     void tickBody();
     void loadSave();
     void tickHealth();
-    void tickAir();  // drowning (LivingEntity.baseTick): the air under water, and the damage when it is gone
-    void causeExhaustion(float amount);  // FoodData.addExhaustion (survival, singleplayer): the food bar goes down as the player does things
+    void tickAir();  // Drowning: the air under water, and the damage when it is gone
+    void causeExhaustion(float amount);  // The food bar goes down as the player does things
     void pickUpItems();
     void tickStatistics(bool jumped);     // the time, the distances and, every second, the advancements (game_session_player.cpp)
     void checkAdvancements();
@@ -405,7 +405,7 @@ private:
     void tickPortal();
     void tickDragonFight();
     void attackMob(int id);  // the player hits a mob: the damage the held item and the attack cooldown give, the knockback, the sounds
-    // Player.getAttackStrengthScale: how far the attack has charged (the attack indicator draws this, and a hit's damage is scaled by it).
+    // How far the attack has charged (the attack indicator draws this, and a hit's damage is scaled by it).
     [[nodiscard]] float attackStrengthScale();
     void mobHitsPlayer(float amount, double fromX, double fromZ, float knockback);
     void renderLocalMobs(const std::array<double, 3>& camPos);
@@ -420,7 +420,7 @@ private:
     void modKeyEvent(const KeyId& key, bool pressed);                       // a key a mod asked for was pressed or let go
     void tickTime();  // the clock: a tick of the day, unless the game rule advance_time is off
     void pumpRemote();
-    // What LocalPlayer.sendChanges says each tick. A rider (`riding`) sends how it looks round and nothing of its position; one who steers a boat also sends the boat's place.
+    // What is sent to the server each tick. A rider (`riding`) sends how it looks round and nothing of its position; one who steers a boat also sends the boat's place.
     void sendRemoteTick(const PlayerInput& input, bool riding = false, const BoatBody* steered = nullptr);
     // A tick of a player who sits in something the server tells of (ClientboundSetPassengersPacket): a boat this player is first to sit in is driven here with the game's own motion
     // (the server checks what is sent of it); anything else is where the server puts it. The rider is put on its seat either way.
@@ -510,9 +510,9 @@ private:
     int hurtTime_ = 0;           // ticks of the camera's tilt after a hit
     float lastHurt_ = 0.0f;      // the damage of the last hit
     float hurtDirection_ = 0.0f; // which way the view tilts, degrees (0 or 180)
-    int airSupply_ = 300;      // LivingEntity.getAirSupply: 15 seconds of breath (the bubbles above the food bar), refilled four times as fast as it runs out
-    int regenTimer_ = 0;       // FoodData.tickTimer: the slow and the fast healing and the starving count in it
-    float exhaustion_ = 0.0f;  // FoodData.exhaustionLevel: at more than 4 the saturation (then the food) goes down by one
+    int airSupply_ = 300;      // 15 seconds of breath (the bubbles above the food bar), refilled four times as fast as it runs out
+    int regenTimer_ = 0;       // The slow and the fast healing and the starving count in it
+    float exhaustion_ = 0.0f;  // At more than 4 the saturation (then the food) goes down by one
     bool dead_ = false;
     bool deathRequested_ = false;
     // The hearts blink after a hit (Hud.extractPlayerHealth's own bookkeeping).
@@ -542,19 +542,19 @@ private:
     int usedSlot_ = -1;          // the hotbar slot of the item that is used (Inventory::kOffhand for the off hand)
     bool usedOffhand_ = false;   // the item being eaten or drunk is in the off hand
     bool useHeld_ = false;       // the use key is down (set every frame)
-    [[nodiscard]] bool canConsume(const ItemStack& stack) const;  // Consumable.canConsume: food only when hungry (or always eatable, or in creative); anything else always
+    [[nodiscard]] bool canConsume(const ItemStack& stack) const;  // Food only when hungry (or always eatable, or in creative); anything else always
     void startUsingItem(bool offhand = false);
     void stopUsingItem();
     void tickUsingItem();
     void completeUsingItem();
-    void emitUseEffects(const ItemType& type);                    // Consumable.emitParticlesAndSounds: the sound of a bite or a sip
+    void emitUseEffects(const ItemType& type);                    // The sound of a bite or a sip
     CloakState cloak_;                          // where the cape of the player's own body hangs from (ClientAvatarState)
     std::string localCapeHash_;                 // the cape of the signed-in account, once its picture has come
     std::unique_ptr<Texture2D> testCape_;       // FALCON_TEST_CAPE=<png>: a cape for every body that has none (a test aid)
     [[nodiscard]] const Texture2D* capeFor(const std::string& hash);  // the picture of a cape (by its hash) or the test cape; null for none
     void tickGlide();                          // what the glide of the player asks of the game (wear on the elytra, a crash, a server told)
-    [[nodiscard]] bool gliderUsable();   // elytra are worn and can take one more point of wear (LivingEntity.canGlideUsing)
-    float swimAmount_ = 0.0f, swimAmountOld_ = 0.0f;                        // Player.swimAmount: how far into the swimming pose (0 to 1)
+    [[nodiscard]] bool gliderUsable();   // Elytra are worn and can take one more point of wear
+    float swimAmount_ = 0.0f, swimAmountOld_ = 0.0f;                        // How far into the swimming pose (0 to 1)
     float bodyYaw_ = 0.0f, bodyYawOld_ = 0.0f;
     double hudTickAccumulator_ = 0.0;
     int framebufferWidth_ = 0, framebufferHeight_ = 0;

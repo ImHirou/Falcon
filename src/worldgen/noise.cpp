@@ -24,7 +24,7 @@ constexpr double kRoundOff = 33554432.0;                                        
     return d - std::floor(d / kRoundOff + 0.5) * kRoundOff;
 }
 
-// Mth.smoothstep(float): t^3 * (t * (t * 6 - 15) + 10)
+// T^3 * (t * (t * 6 - 15) + 10)
 [[nodiscard]] inline float smoothstep(float t) { return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); }
 
 [[nodiscard]] inline float gradDot(std::uint32_t hash, float x, float y, float z) {

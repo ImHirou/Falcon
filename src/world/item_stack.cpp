@@ -27,7 +27,7 @@ std::uint32_t hsvToRgb(float hue, float saturation, float value) {
 
 }  // namespace
 
-// Item.getBarWidth: 13 pixels when new, shrinking with the wear.
+// 13 pixels when new, shrinking with the wear.
 int ItemStack::barWidth() const {
     const int max = maxDamage();
     if (max <= 0) return 0;
@@ -35,7 +35,7 @@ int ItemStack::barWidth() const {
     return std::clamp(static_cast<int>(std::floor(width + 0.5f)), 0, 13);
 }
 
-// Item.getBarColor: hue from green (new) to red (nearly broken).
+// Hue from green (new) to red (nearly broken).
 std::uint32_t ItemStack::barColor() const {
     const int max = maxDamage();
     if (max <= 0) return 0xFFFFFF;

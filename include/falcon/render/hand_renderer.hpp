@@ -52,7 +52,7 @@ struct HandFrame {
 };
 
 // The player's hand in first person: the bare arm (from the skin) or the held item at the bottom right (or left) of the
-// screen, with the game's equip, swing and sway animations. The numbers are those of the game's ItemInHandRenderer: the
+// screen, with the game's equip, swing and sway animations. The numbers are the game's own: the
 // arm and item are placed by a chain of translations and rotations that depends on the swing and equip progress.
 class HandRenderer {
 public:
@@ -78,7 +78,7 @@ public:
     void resetAttackStrength() { attackTicker_ = 0; }
 
     // Draws the hand over the world (clears the depth buffer first). With `offhand` it draws that stack in the other hand instead, with its own
-    // swing, equip and use animations (the game's ItemInHandRenderer.renderArmWithItem for InteractionHand.OFF_HAND).
+    // swing, equip and use animations (the game's own offhand pass).
     void render(WorldRenderer& world, const HandFrame& frame, const ItemStack* offhand = nullptr);
     // Draws the items lying in the world (ItemEntityRenderer): each bobs and turns slowly, a bigger stack is drawn as a few copies. `viewProj` is the
     // frame's view and projection (the world is drawn relative to the camera, which is at `cam`).

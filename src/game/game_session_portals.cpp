@@ -26,7 +26,7 @@ bool GameSession::isBlockNamed(Block b, const char* name) const {
     return registry_->type(static_cast<int>(info.block)).name == name;
 }
 
-// PortalShape.isEmpty: air, fire or portal.
+// Air, fire or portal.
 bool GameSession::portalEmpty(Block b) const { return b == Block::Air || registry_->isAir(b) || isBlockNamed(b, "fire") || isBlockNamed(b, "nether_portal"); }
 
 // A frame for a portal in the plane of `axis` (0: x, 1: z) round the empty cell (x, y, z): its lowest left cell, its width and height in cells of the opening; false if there is none.
@@ -138,7 +138,7 @@ bool GameSession::playerInsideBlock(const char* name) const {
     return false;
 }
 
-// Entity.handlePortal: four seconds in a portal (at once in creative) and the player is taken through; the purple fades in meanwhile and out again once they step out.
+// Four seconds in a portal (at once in creative) and the player is taken through; the purple fades in meanwhile and out again once they step out.
 void GameSession::tickPortal() {
     if (remote_ || !ready_ || dead_) return;
     const bool inNether = playerInsideBlock("nether_portal");
@@ -326,7 +326,7 @@ void GameSession::arriveByPortal(double x, double y, double z) {
     const int radius = dimension_ == 1 ? 16 : 128;
     if (!findClosestPortal(x, z, radius, frame)) createPortalAt(x, y, z, dimension_, frame);
     const int dx = frame.axis == 0 ? 1 : 0, dz = frame.axis == 0 ? 0 : 1;
-    // In the middle of the opening, at its bottom (PortalShape.getRelativePosition), facing out of it.
+    // In the middle of the opening, at its bottom, facing out of it.
     player_.setPosition(frame.x + 0.5 + (frame.width - 1) * 0.5 * dx, static_cast<double>(frame.y), frame.z + 0.5 + (frame.width - 1) * 0.5 * dz);
     if (frame.axis == 0) player_.yaw = player_.yawO = 0.0f;  // (along z)
     else player_.yaw = player_.yawO = 90.0f;
@@ -335,7 +335,7 @@ void GameSession::arriveByPortal(double x, double y, double z) {
     portalLocked_ = true;
 }
 
-// ServerLevel.makeObsidianPlatform: an obsidian floor of five by five with room above it, at the End's spawn point, and the player on it facing west.
+// An obsidian floor of five by five with room above it, at the End's spawn point, and the player on it facing west.
 void GameSession::placeEndPlatform() {
     const auto obsidian = registry_->find("obsidian");
     if (!obsidian) return;

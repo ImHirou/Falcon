@@ -41,7 +41,7 @@ struct PlayerAttributes {
     double bounciness = 0.0;
 };
 
-// The camera's shake from walking (GameRenderer.bobView): a shift in view space, a roll and a tilt.
+// The camera's shake from walking: a shift in view space, a roll and a tilt.
 struct ViewBob {
     float x = 0.0f;
     float y = 0.0f;
@@ -93,15 +93,15 @@ public:
     int sprintWindow = 7;    // ticks within which a second tap of forward starts a sprint (0 turns it off)
     PlayerAttributes attributes;
 
-    // Gliding with elytra (Player.tryToStartFallFlying, LivingEntity.travelFallFlying). Before each tick the caller says whether a glider is worn and can still take a
-    // point of wear (LivingEntity.canGlideUsing); the player keeps the glide itself. A jump in the air starts it, landing (or a ladder) ends it.
+    // Gliding with elytra. Before each tick the caller says whether a glider is worn and can still take a
+    // Point of wear; the player keeps the glide itself. A jump in the air starts it, landing (or a ladder) ends it.
     bool gliderEquipped = false;
     bool fallFlying = false;
     int fallFlyTicks = 0;
     bool gliderDamageDue = false;  // set when the worn glider has lost a point of durability (every 20 ticks in the air): the caller takes it and wears the item
     bool startedGliding = false;   // set for the tick in which a jump started a glide (a server is told)
-    int rocketBoostTicks = 0;      // a firework rocket pushes the glide along (FireworkRocketEntity.tick): its ticks left
-    // The damage of a crash into a wall at speed (LivingEntity.handleFallFlyingCollisions); takeFlyIntoWallDamage() reads and clears it.
+    int rocketBoostTicks = 0;      // A firework rocket pushes the glide along: its ticks left
+    // The damage of a crash into a wall at speed; takeFlyIntoWallDamage() reads and clears it.
     int flyIntoWallDamage = 0;
     [[nodiscard]] int takeFlyIntoWallDamage() {
         const int d = flyIntoWallDamage;
@@ -110,7 +110,7 @@ public:
     }
     [[nodiscard]] bool isFallFlying() const { return fallFlying; }
     [[nodiscard]] bool canGlide() const { return !onGround && gliderEquipped; }  // (no levitation here, and the player is never a passenger of this body)
-    // Where the player looks as a vector (Entity.getLookAngle).
+    // Where the player looks as a vector.
     [[nodiscard]] std::array<double, 3> lookVector() const;
 
     // The fall damage the last landing would have dealt (0: none); takeFallDamage() reads and clears it.
@@ -118,7 +118,7 @@ public:
 
     // ---- the tick ----
     // One game tick (1/20 s) with the keys held right now: the same steps in the same order as the game's
-    // LocalPlayer.tick: remember the old position, update the fluids, read the keys (sprint, crouch, flight), jump,
+    // The tick: remember the old position, update the fluids, read the keys (sprint, crouch, flight), jump,
     // travel and collide, then pick the pose.
     void tick(const PlayerInput& input, const Level& level);
     // Mouse look: degrees, the game's Entity.turn (0.15 degrees per unit); the old rotation moves along.
@@ -152,7 +152,7 @@ public:
 
     // ---- between ticks (partial: how far into the next tick the frame is, 0..1) ----
     [[nodiscard]] std::array<double, 3> position(double partial) const;
-    // Entity.getEyePosition: for aiming.
+    // For aiming.
     [[nodiscard]] std::array<double, 3> eyePosition(double partial) const;
     // Where the camera is: the interpolated position plus the eye height, which eases when crouching.
     [[nodiscard]] std::array<double, 3> cameraPosition(double partial) const;
@@ -215,7 +215,7 @@ private:
     void moveRelative(float speed, Vec3 input);
     void applyEffectsFromBlocks();
 
-    // --- LocalPlayer / LivingEntity / Player ---
+    // --- the player's body and what it can do ---
     void aiStep(const PlayerInput& input);
     void updatePlayerPose();
     [[nodiscard]] bool canFitIn(PlayerPose p) const;
@@ -252,7 +252,7 @@ private:
     float eyeHeight_ = 1.62f;
     bool firstTick_ = true;
     bool swimming_ = false;
-    bool crouching_ = false;  // LocalPlayer.crouching: the slowdown flag, one tick behind the shift key
+    bool crouching_ = false;  // the slowdown flag, one tick behind the shift key
     bool wasUnderwater_ = false;
     double waterHeight_ = 0.0;
     double lavaHeight_ = 0.0;
