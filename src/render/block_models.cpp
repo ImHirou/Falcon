@@ -61,7 +61,8 @@ Image firstFrame(const Image& image) {
 }
 
 // The End portal's picture, which the data does not have: the game paints the inside of a lit portal with a starfield from a shader.
-// This is the stand-in — a near-black violet with a sprinkle of stars in it, always the same sprinkle, so the worlds agree.
+// This is the stand-in: a violet wash that brightens toward the middle, a swirl of lighter violet turning with it, and stars over
+// both. Always the same picture, so every portal in every world looks alike.
 Image endPortalTile(int size) {
     Image image;
     image.width = image.height = size;
@@ -73,8 +74,17 @@ Image endPortalTile(int size) {
         image.rgba[i + 2] = b;
         image.rgba[i + 3] = a;
     };
+    const double middle = static_cast<double>(size) * 0.5;
     for (int y = 0; y < size; ++y) {
-        for (int x = 0; x < size; ++x) put(x, y, 4, 2, 12, 255);
+        for (int x = 0; x < size; ++x) {
+            const double dx = (static_cast<double>(x) + 0.5 - middle) / middle;
+            const double dy = (static_cast<double>(y) + 0.5 - middle) / middle;
+            const double radius = std::sqrt(dx * dx + dy * dy);
+            // (a glow toward the middle, and arms turning round it, so the surface is not a flat black square)
+            const double angle = std::atan2(dy, dx);
+            const double glow = std::clamp(1.0 - radius, 0.0, 1.0) * 0.6 + std::clamp(0.5 + 0.5 * std::sin(angle * 2.0 + radius * 5.0), 0.0, 1.0) * 0.25;
+            put(x, y, static_cast<unsigned char>(12 + 74 * glow), static_cast<unsigned char>(6 + 34 * glow), static_cast<unsigned char>(28 + 140 * glow), 255);
+        }
     }
     std::uint64_t state = 0x9E3779B97F4A7C15ULL;
     const auto next = [&]() {
@@ -83,12 +93,12 @@ Image endPortalTile(int size) {
         state ^= state >> 33;
         return state;
     };
-    for (int i = 0; i < size * size / 5; ++i) {
+    for (int i = 0; i < size * size / 6; ++i) {
         const std::uint64_t r = next();
         const int x = static_cast<int>((r >> 8) % static_cast<std::uint64_t>(size));
         const int y = static_cast<int>((r >> 32) % static_cast<std::uint64_t>(size));
-        const unsigned char glow = static_cast<unsigned char>(150 + (r >> 56) % 106);
-        put(x, y, glow, static_cast<unsigned char>(glow * 0.75f), 255, 255);
+        const unsigned char bright = static_cast<unsigned char>(150 + (r >> 56) % 76);
+        put(x, y, bright, static_cast<unsigned char>(bright * 0.82f), 255, 255);
     }
     return image;
 }
@@ -318,7 +328,7 @@ std::uint16_t BlockModels::layerFor(const std::string& texture) const {
     if (layers_.size() >= 4000) return 0;
     Image tile;
     Image strip;  // the whole picture, when it is a strip of animation frames
-    if (name == "end_portal") {  // (no picture in the data: see endPortalTile)
+    if (name == "block/end_portal") {  // (no picture in the data: see endPortalTile)
         tile = endPortalTile(tile_);
     } else if (const auto bytes = resources_.readBytes(locationOf(name, "textures/", ".png"))) {
         if (auto image = decodePng(*bytes); image && !image->empty()) {
@@ -809,6 +819,8 @@ const StateRender* BlockModels::bake(Block block) const {
         out->tintSource = static_cast<std::uint8_t>(TintSource::Constant);
         out->tintConstant = (channel(f * 0.6f + (f > 0.0f ? 0.4f : 0.3f)) << 16) | (channel(f * f * 0.7f - 0.5f) << 8) | channel(f * f * 0.6f - 0.7f);
     }
+    // (the data calls the End portal's shape invisible, because the game draws that block with a renderer of its own; its geometry is
+    // made here, in loadModel, so it counts as a model.)
     const bool leaves = type.name.size() > 7 && type.name.compare(type.name.size() - 7, 7, "_leaves") == 0;
     // A face between two of the same see-through block is not drawn: glass and ice panes, and - the big one for forests - leaves,
     // so a solid blob of leaves is just its outer shell instead of every interior face (this is what the game's Fast graphics does).
@@ -825,7 +837,9 @@ const StateRender* BlockModels::bake(Block block) const {
         out->particleLayer = out->fluidStill;
         out->type = out->isLava ? RenderType::Opaque : RenderType::Translucent;
         out->tintSource = static_cast<std::uint8_t>(out->isLava ? TintSource::None : TintSource::Water);
-    } else if (!info.has(kStateHasModel) || info.has(kStateAir)) {
+    } else if (!info.has(kStateHasModel) && type.name != "end_portal") {
+        out->kind = RenderKind::Nothing;
+    } else if (info.has(kStateAir)) {
         out->kind = RenderKind::Nothing;
     } else {
         const BlockStateSpec& spec = blockState(type.name);
