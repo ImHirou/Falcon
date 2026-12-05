@@ -64,6 +64,7 @@ std::shared_ptr<const BlockSupport> BlockSupport::loadFromGameData(const fs::pat
     out->halfProperty_.assign(n, 0);
     out->partProperty_.assign(n, 0);
     out->torchKind_.assign(n, 0);
+    out->bars_.assign(n, 0);
 
     // The class chain of each block: {"name":"minecraft:tall_grass","class":["DoublePlantBlock","VegetationBlock","Block"], ...
     // (a plain scan: the file is 2 MB and this runs when a world opens).
@@ -94,6 +95,7 @@ std::shared_ptr<const BlockSupport> BlockSupport::loadFromGameData(const fs::pat
     for (std::size_t i = 0; i < n; ++i) {
         const std::string& blockName = registry.blocks()[i].name;
         if (blockName.size() >= 5 && blockName.compare(blockName.size() - 5, 5, "torch") == 0) out->torchKind_[i] = blockName.find("wall_torch") != std::string::npos ? 2 : 1;
+        if (blockName.find("_bars") != std::string::npos) out->bars_[i] = 1;  // iron and copper bars: their four sides follow what they meet
         for (const BlockProperty& p : registry.blocks()[i].properties) {
             if (p.name == "half" && std::find(p.values.begin(), p.values.end(), "lower") != p.values.end()) out->halfProperty_[i] = 1;
             if (p.name == "part" && std::find(p.values.begin(), p.values.end(), "head") != p.values.end()) out->partProperty_[i] = 1;
@@ -177,10 +179,31 @@ Block BlockSupport::afterNeighborChange(Block block, int x, int y, int z, const 
         if (lower && soil_[index] != Soil::None && !canSurvive(block, x, y, z, at)) return commonBlocks().air;  // the soil under the lower half
         return block;
     }
+    if (bars_[index] != 0) return connectedState(block, x, y, z, at);  // a bar's sides follow what is beside it now
     if ((soil_[index] != Soil::None || torchKind_[index] != 0) && !canSurvive(block, x, y, z, at)) return commonBlocks().air;
     return block;
 }
 
 bool BlockSupport::isTorch(Block block) const { return torchKind_[static_cast<std::size_t>(registry_->state(block).block)] != 0; }
+
+// A bar reaches for the block beside it when that is another bar or has a solid face there, so a run of them draws joined and a bar
+// put against stone meets it; nothing beside it leaves that side open. (Walls are in the same family in the game; Falcon follows the
+// bars, whose model is exactly these four sides.)
+Block BlockSupport::connectedState(Block block, int x, int y, int z, const Reader& at) const {
+    const std::size_t index = static_cast<std::size_t>(registry_->state(block).block);
+    if (index >= bars_.size() || bars_[index] == 0) return block;
+    static constexpr struct {
+        const char* name;
+        int dx, dz;
+    } kSides[4] = {{"north", 0, -1}, {"south", 0, 1}, {"east", 1, 0}, {"west", -1, 0}};
+    Block out = block;
+    for (const auto& side : kSides) {
+        const StateInfo& neighbour = registry_->state(at(x + side.dx, y, z + side.dz));
+        const auto other = static_cast<std::size_t>(neighbour.block);
+        const bool joined = neighbour.block >= 0 && other < bars_.size() && bars_[other] != 0;
+        out = registry_->with(out, side.name, (joined || neighbour.has(kStateFullCollision)) ? "true" : "false");
+    }
+    return out;
+}
 
 }  // namespace falcon

@@ -591,6 +591,12 @@ bool GameSession::setBlock(int x, int y, int z, Block block) {
         // The game's neighbour updates (updateShape): every block next to a change checks that it can still stand, and a plant that
         // cannot (its soil gone, the other half of a tall plant gone) disappears, which tells ITS neighbours in turn.
         const BlockSupport::Reader at = [this](int bx, int by, int bz) { return renderer_.level().block(bx, by, bz); };
+        // The block that was just put down follows its neighbours as well: a bar placed against stone meets it, and one placed in a run
+        // joins the bars beside it. The loop below only looks at the blocks AROUND a change.
+        if (support_ && !registry_->isAir(block)) {
+            const Block placed = support_->afterNeighborChange(block, x, y, z, at);
+            if (placed != block) renderer_.setBlock(x, y, z, placed);
+        }
         std::vector<std::array<int, 3>> pending{{x, y, z}};
         for (int guard = 0; !pending.empty() && guard < 256; ++guard) {
             const std::array<int, 3> c = pending.back();

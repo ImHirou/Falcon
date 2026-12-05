@@ -39,6 +39,9 @@ public:
     [[nodiscard]] bool needsSoil(Block block) const;
     // A torch (standing or on a wall), which needs a full block to rest against.
     [[nodiscard]] bool isTorch(Block block) const;
+    // A bar block (iron and copper bars): `block` with its north/south/east/west sides set to what they meet — another bar or a
+    // block with a solid face — so a run of them draws joined and one beside stone reaches it. Any other block comes back as it is.
+    [[nodiscard]] Block connectedState(Block block, int x, int y, int z, const Reader& at) const;
 
 private:
     enum class Soil : std::uint8_t { None, Vegetation, Crops, Dry };
@@ -47,6 +50,7 @@ private:
     std::vector<std::uint8_t> halfProperty_;  // per block index: 1 if it has a half = lower/upper
     std::vector<std::uint8_t> partProperty_;  // per block index: 1 if it has a part = head/foot (a bed, whose two halves stand beside each other)
     std::vector<std::uint8_t> torchKind_;     // per block index: 1 a torch standing on the block below, 2 a wall torch hanging on the block behind it
+    std::vector<std::uint8_t> bars_;          // per block index: 1 if it is a bars block (its four sides follow its neighbours)
     std::vector<std::uint8_t> vegetationTag_, cropsTag_, dryTag_;  // per block index: 1 if the tag holds it
 };
 
