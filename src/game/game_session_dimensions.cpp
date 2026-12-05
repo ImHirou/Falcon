@@ -135,7 +135,8 @@ void GameSession::completeArrival() {
     arrival_.pending = false;
     const int dimension = arrival_.dimension;
     if (dimension == 2) {
-        placeEndPlatform();
+        // (a pinned camera — a screenshot or a benchmark — stays where it was put: the platform is for a player who arrives.)
+        if (!pinnedPose_) placeEndPlatform();
     } else if (arrival_.portal) {
         arriveByPortal(arrival_.x, arrival_.y, arrival_.z);
     } else {  // arriving where the world says (the saved place, /execute in ...): out of the ground if it is inside it
