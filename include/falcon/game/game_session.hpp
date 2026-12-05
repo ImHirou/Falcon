@@ -227,6 +227,9 @@ public:
     [[nodiscard]] ItemEntities& itemEntities() { return itemEntities_; }
     // The mobs of this world (null on a server: its mobs are the server's).
     [[nodiscard]] Mobs* mobSim() { return mobSim_.get(); }
+    // Punches every mob of one type for `amount` (--hurt): the covered-up frames are cleared first, so a script can land one blow after
+    // another. How many were hit.
+    int hurtMobsOfType(const std::string& species, float amount);
     // The dimension the player is in: 0 the Overworld, 1 the Nether, 2 the End.
     [[nodiscard]] int dimension() const { return dimension_; }
     // Goes to another dimension: its chunks are made behind the loading screen and the player is put at (x, y, z) -- or, with `portal`, at the portal that is near there (one is made if

@@ -112,6 +112,7 @@ std::string usageText() {
            "  --connect <host[:port]> join a server (one that does not check accounts) at start-up; --username <name> says who as\n"
            "  --drop-from <blocks>    Lift the player that far once the world is ready and let them fall (to test fall damage)\n"
            "  --vitals <h>,<f>,<l>,<p>  What the survival bars show: health (20 = full), food (20), level, progress 0..1 (for screenshots)\n"
+           "  --hurt <type>:<n>@<s>   Damage every mob of that type when <s> seconds are up (repeatable; ender_dragon:100@6)\n"
            "  --time <ticks>          The time of day once the world is ready (0 sunrise, 6000 noon, 18000 midnight); the clock stops there (for screenshots)\n"
            "  --click <X>,<Y>@<s>     Inject a left click at that window position after <s> seconds\n"
            "                          (repeatable; for scripted tests)\n"
@@ -279,6 +280,14 @@ ClientOptions parseOptions(int argc, const char* const* argv) {
             o.holdShift = true;
         } else if (arg == "--give") {
             o.give.push_back(nextValue(i, argc, argv));
+        } else if (arg == "--hurt") {  // the dragon's health, for a scripted run: SPECIES:AMOUNT@SECONDS, e.g. ender_dragon:100@6
+            const std::string v = nextValue(i, argc, argv);
+            const auto colon = v.find(':');
+            const auto at = v.find('@');
+            if (colon == std::string::npos || at == std::string::npos || at < colon) {
+                throw std::invalid_argument("--hurt expects SPECIES:AMOUNT@SECONDS, got " + v);
+            }
+            o.hurts.push_back({v.substr(0, colon), std::stof(v.substr(colon + 1, at - colon - 1)), std::stod(v.substr(at + 1))});
         } else if (arg == "--drop-from") {
             o.dropFrom = std::stod(nextValue(i, argc, argv));
         } else if (arg == "--vitals") {  // for screenshots of the survival bars: 13,7,5,0.4 = 6.5 hearts, 3.5 food, level 5, 40% of the bar

@@ -700,6 +700,7 @@ int Client::run() {
     std::vector<ScriptedText> scriptedText = options_.typed;
     std::vector<ScriptedKey> scriptedKeys = options_.keys;
     std::vector<ScriptedPacks> scriptedPacks = options_.packs;
+    std::vector<ScriptedHurt> scriptedHurts = options_.hurts;
     std::vector<std::pair<int, double>> scriptedDistances = options_.renderDistances;
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
@@ -960,6 +961,14 @@ int Client::run() {
             if (t.seconds >= 0.0 && millis >= t.seconds * 1000.0) {
                 t.seconds = -1.0;
                 for (const char32_t cp : decodeUtf8(t.text)) window.onChar(static_cast<unsigned int>(cp));
+            }
+        }
+        for (ScriptedHurt& h : scriptedHurts) {  // --hurt: damage a kind of mob, the dragon's health being out of a script's reach otherwise
+            if (h.seconds >= 0.0 && millis >= h.seconds * 1000.0) {
+                h.seconds = -1.0;
+                if (session != nullptr && session->ready() && session->hurtMobsOfType(h.species, h.amount) == 0) {
+                    falcon::log::line("--hurt: no %s in the world\n", h.species.c_str());
+                }
             }
         }
         for (ScriptedKey& k : scriptedKeys) {

@@ -46,6 +46,13 @@ struct ScriptedKey {
     bool press = true;
     bool release = true;
 };
+// --hurt SPECIES:AMOUNT@SECONDS: damage every mob of that type once the client has run for that long (repeatable). The dragon's
+// health is otherwise out of reach of a scripted run, and the crystals, the exit portal and the egg all follow from it.
+struct ScriptedHurt {
+    std::string species;
+    float amount = 0.0f;
+    double seconds = 0.0;
+};
 // Selects resource packs (ids, lowest priority first) once the client has run for `seconds`,
 // exactly as closing the Resource Packs screen with that selection would.
 struct ScriptedPacks {
@@ -74,6 +81,7 @@ struct ClientOptions {
     std::vector<ScriptedMouse> mouseEvents;            // --press/--release X,Y,BUTTON@S and --move X,Y@S
     bool holdShift = false;                            // --shift: shift counts as held (for a shift-click)
     std::vector<std::string> give;                     // --give ITEM[:COUNT] (repeatable): put items in the inventory
+    std::vector<ScriptedHurt> hurts;                   // --hurt SPECIES:AMOUNT@S (repeatable): damage every mob of that type
     bool cheats = false;                               // --cheats: commands allowed whatever the world says
     std::optional<int> gameType;                       // --gamemode survival|creative: overrides the world's game mode
     std::optional<double> dropFrom;                    // --drop-from BLOCKS: once the world is ready the player is lifted that far and falls (to test fall damage)

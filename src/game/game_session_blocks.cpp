@@ -49,6 +49,20 @@ void GameSession::collectDrop(Block broken, int x, int y, int z, const ItemStack
     }
 }
 
+// --hurt: a scripted blow to every mob of one type, in place (no knockback, not the player's). The frames of invulnerability a blow
+// leaves behind are cleared first, so two blows a few seconds apart both count and a run can wear the dragon down to nothing.
+int GameSession::hurtMobsOfType(const std::string& species, float amount) {
+    if (!mobSim_) return 0;
+    int hit = 0;
+    for (Mob& mob : mobSim_->mobs()) {
+        if (mob.dead() || mob.species == nullptr || mob.species->id != species) continue;
+        mob.invulnerable = 0;
+        mobSim_->hurt(mob.id, amount, mob.x, mob.z, 0.0f, false);
+        ++hit;
+    }
+    return hit;
+}
+
 // The item's damage scaled by how far the attack cooldown has come (0.2 to 1), half as much again for a critical hit (falling, in the open, once the cooldown is nearly up),
 // a push away that is stronger when sprinting; a weapon wears a little.
 void GameSession::attackMob(int id) {
