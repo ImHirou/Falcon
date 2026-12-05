@@ -160,11 +160,14 @@ void AdvancementsScreen::render(GuiGraphics& g, int mouseX, int mouseY, const Fr
         g.text(empty, static_cast<float>(winX + kWindowWidth / 2 - g.textWidth(empty) / 2), static_cast<float>(winY + 70), 0xFFFFFFFFu);
         g.text(text("advancements.sad_label"), static_cast<float>(winX + kWindowWidth / 2 - 4), static_cast<float>(winY + 90), 0xFFFFFFFFu);
     }
-    if (hovered >= 0) {  // what it is called and what it asks for
+    if (hovered >= 0) {  // what it is called and what it asks for, in the colours of its frame
         const AdvancementDef& d = tree->all()[static_cast<std::size_t>(hovered)];
         const std::string title = translated(this, text(d.titleKey()), d.titleKey(), d.id), description = translated(this, text(d.descriptionKey()), d.descriptionKey(), "");
-        const int nx = insideX + static_cast<int>(std::floor(scrollX_ + d.x * 28.0f)), ny = insideY + static_cast<int>(std::floor(scrollY_ + d.y * 27.0f));
-        g.setTooltip(description.empty() ? title : title + "\n" + description, mouseX, mouseY, nx, ny, 26, 26);
+        // A task and a goal are green, a challenge pink with a purple description: the same reading of the frame the game gives.
+        const bool challenge = d.frame == "challenge";
+        std::vector<TooltipLine> lines{{title, challenge ? 0xFFFF55FFu : 0xFF55FF55u}};
+        if (!description.empty()) lines.push_back({description, challenge ? 0xFFAA00AAu : 0xFF00AA00u});
+        g.setItemTooltip(std::move(lines), mouseX, mouseY);
     }
     Screen::render(g, mouseX, mouseY, time);
 }
