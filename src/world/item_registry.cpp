@@ -428,6 +428,7 @@ std::shared_ptr<const ItemRegistry> ItemRegistry::makeMinimal(const BlockRegistr
     add("stick", "item.minecraft.stick");
     add("coal", "item.minecraft.coal");
     reg->items_.back().fuelBurnTicks = 1600;
+    add("compass", "item.minecraft.compass");
     add("crafting_table", "block.minecraft.crafting_table");
     const int apple = add("apple", "item.minecraft.apple");
     reg->items_[static_cast<std::size_t>(apple)].food = FoodInfo{4, 2.4f, false};

@@ -96,6 +96,26 @@ void GameSession::completeUsingItem() {
     stopUsingItem();
 }
 
+// CompassItem.useOn: a compass clicked on a lodestone is bound to it, keeping the whole stack in creative (infinite materials) or
+// when it holds one; with more, one compass is turned into the bound one and the rest stay plain.
+void GameSession::useCompassOnLodestone(ItemStack& stack, int x, int y, int z) {
+    playWorldSound("item.lodestone_compass.lock", SoundSource::Players, 1.0f, 1.0f);
+    LodestoneTracker tracker;
+    tracker.present = true;
+    tracker.dimension = dimension_;
+    tracker.x = x;
+    tracker.y = y;
+    tracker.z = z;
+    if (creative() || stack.count == 1) {
+        stack.lodestone = tracker;
+        return;
+    }
+    ItemStack bound = stack.copyWithCount(1);  // (ItemStack.transmuteCopy: its name and components go with it)
+    bound.lodestone = tracker;
+    stack.shrink(1);
+    inventory_.placeItemBack(std::move(bound), [this](const ItemStack& s) { dropFromPlayer(s); });
+}
+
 bool GameSession::teleportLikeChorusFruit() {
     const auto solid = [this](int x, int y, int z) { return registry_->state(renderer_.level().block(x, y, z)).has(kStateFullCollision); };
     for (int i = 0; i < 16; ++i) {

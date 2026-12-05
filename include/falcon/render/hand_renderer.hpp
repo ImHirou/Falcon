@@ -49,6 +49,11 @@ struct HandFrame {
     bool useOffhand = false;  // the item being used is in the off hand (the off hand shows the eating motion)
     bool sleeveOff = true;    // the sleeve layer of the off arm
     bool preserveDepth = false;
+    // A compass points at the world spawn, or at the lodestone it is bound to: where the player stands and looks, and where the
+    // spawn is. `dimension` is 0 the Overworld, 1 the Nether, 2 the End (a lodestone in another dimension has no target).
+    std::array<double, 3> player{0.0, 0.0, 0.0};
+    std::array<double, 3> spawn{0.0, 0.0, 0.0};
+    int dimension = 0;
 };
 
 // The player's hand in first person: the bare arm (from the skin) or the held item at the bottom right (or left) of the
@@ -105,8 +110,8 @@ private:
         DisplayTransform thirdLeft;   // and in the left
         bool empty = true;
     };
-    const HeldModel& modelFor(const ItemStack& stack);
-    HeldModel buildHeldModel(const ItemStack& stack);
+    const HeldModel& modelFor(const ItemStack& stack, const ItemModelProperties& properties = {});
+    HeldModel buildHeldModel(const ItemStack& stack, const ItemModelProperties& properties);
     void drawArm(const HandFrame& frame, float side, float swing, float equip, float swayX, float swayY, bool sleeve);
 
     BlockModels& models_;

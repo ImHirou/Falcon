@@ -345,6 +345,9 @@ private:
     void stopDigging(bool abort = true);  // (on a server an abort is told to it)
     void swingArm(bool offhand = false);  // that hand swings (and on a server the arm swing is told to it)
     bool useItemRemote();                 // right click on a server: the block clicked or the item in the hand
+    // CompassItem.useOn: a compass used on a lodestone is bound to it (the lodestone_tracker component), keeping one item if
+    // the stack holds more (or the whole stack in creative), and is named for the lodestone from then on.
+    void useCompassOnLodestone(ItemStack& stack, int x, int y, int z);
     void syncCreativeSlots();             // creative on a server: what the player took or put in the inventory is told to it
     void damageHeldTool(int amount);
     void runCommand(const std::string& text);  // a command typed in the chat, without its "/"

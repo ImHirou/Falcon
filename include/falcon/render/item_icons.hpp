@@ -50,12 +50,26 @@ struct ResolvedItemModel {
     bool missing = false;         // there is no definition for the item at all
 };
 
+// The item properties an item model can dispatch on beyond the things a stack carries by its components: a compass's needle
+// (Its item model asks "minecraft:compass" how far round it points, and whether the stack is bound to a lodestone).
+struct ItemModelProperties {
+    bool hasCompass = false;   // the item is a compass, so its compass model and property are known
+    bool lodestone = false;    // the stack carries a lodestone_tracker: the model's on_true branch
+    float compassAngle = 0.0f; // 0..1 round the needle (ItemProperties.COMPASS)
+};
+
 // What an items/<name>.json definition shows in a menu: the "model" itself; for a condition its off branch, for a select on the
 // display context its "gui" case, for any other select or range_dispatch its fallback (else the first case); a composite is all
-// its models. `colors` (may be null) gives the grass colour of "grass" tints.
+// its models. `colors` (may be null) gives the grass colour of "grass" tints. `properties` carries a compass's needle angle and
+// whether it tracks a lodestone; without it a compass shows its default (north) picture.
 // `context` is the display context being rendered for: "gui" for the menu/hotbar icon, "firstperson_righthand" /
 // "firstperson_lefthand" for the held item (a spear, for instance, has a flat icon but a 3D in-hand model).
-[[nodiscard]] ResolvedItemModel resolveItemModel(const nlohmann::json& definition, const BlockModels* colors, const std::string& context = "gui");
+[[nodiscard]] ResolvedItemModel resolveItemModel(const nlohmann::json& definition, const BlockModels* colors, const std::string& context = "gui",
+                                                 const ItemModelProperties& properties = {});
+
+// ItemProperties.COMPASS: the needle's 0..1 position for a player at (px, pz) looking `yawDegrees` towards (tx, tz). The game's
+// CompassAngleState.getRotationTowardsCompassTarget: the angle to the target less the way the player faces (the wobble is skipped).
+[[nodiscard]] float compassAngleFor(double px, double pz, double tx, double tz, float yawDegrees);
 
 // The pictures of items that menus and the hotbar show. Flat items (the "generated" models) are their layer textures put on top
 // of each other and tinted; block models are rasterised like the game's "gui" display transform says (30 degrees tilt, 225 turn,
@@ -103,8 +117,8 @@ public:
     [[nodiscard]] std::string kindOfModel(const std::string& itemModel);
     // What an item's definition resolves to (cached); for tests and reports.
     // What an item's definition resolves to for a display context (default "gui"; held items pass a first-person context so a
-    // spear uses its 3D in-hand model instead of its flat icon). Cached per (item, context).
-    [[nodiscard]] const ResolvedItemModel& resolved(const std::string& itemModel, const std::string& context = "gui");
+    // spear uses its 3D in-hand model instead of its flat icon). Cached per (item, context, and a compass's needle frame).
+    [[nodiscard]] const ResolvedItemModel& resolved(const std::string& itemModel, const std::string& context = "gui", const ItemModelProperties& properties = {});
     // How a picture was made, for the report: "flat", "block", "stand-in", "missing", "empty".
     [[nodiscard]] std::string kindOf(const ItemStack& stack);
     [[nodiscard]] std::size_t cachedCount() const { return cell_.size(); }

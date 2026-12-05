@@ -142,6 +142,11 @@ NbtTag stackToNbt(const ItemStack& stack) {
     if (!stack.customName.empty()) t.put("name", NbtTag::ofString(plainText(stack.customName)));
     if (!stack.components.empty()) t.put("components", NbtTag::ofString(stack.components));
     if (!stack.variantName.empty()) t.put("variant", NbtTag::ofString(stack.variantName));
+    if (stack.lodestone.present) {
+        NbtTag tracker = NbtTag::compound();
+        tracker.put("dimension", integer(stack.lodestone.dimension)).put("x", integer(stack.lodestone.x)).put("y", integer(stack.lodestone.y)).put("z", integer(stack.lodestone.z));
+        t.put("lodestone", std::move(tracker));
+    }
     return t;
 }
 
@@ -153,6 +158,13 @@ ItemStack stackFromNbt(const NbtTag& tag) {
     stack.customName = parseLegacyFormatting(tag.getString("name"));
     stack.components = tag.getString("components");
     stack.variantName = tag.getString("variant");
+    if (const NbtTag* tracker = tag.get("lodestone"); tracker != nullptr && tracker->type == NbtTag::Type::Compound) {
+        stack.lodestone.present = true;
+        stack.lodestone.dimension = static_cast<int>(tracker->getInt("dimension", 0));
+        stack.lodestone.x = static_cast<int>(tracker->getInt("x", 0));
+        stack.lodestone.y = static_cast<int>(tracker->getInt("y", 0));
+        stack.lodestone.z = static_cast<int>(tracker->getInt("z", 0));
+    }
     // Potions carry their liquid colour in the "minecraft:custom_color" component (0xAARRGGBB integer).
     if (!stack.components.empty()) {
         const std::string& comp = stack.components;

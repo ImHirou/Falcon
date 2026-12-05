@@ -696,15 +696,32 @@ bool readComponentKind(Reader& r, ComponentKind kind, const ComponentIds& ids, I
                 if (!optionally(r, [&] { return readItemTemplate(r, ids, depth); })) return false;
             }
             return r.ok;
-        case ComponentKind::LodestoneTracker:
+        case ComponentKind::LodestoneTracker: {
+            std::string dimension;
+            std::int64_t packed = 0;
+            bool present = false;
             if (!optionally(r, [&] {  // where: the dimension and a position
-                    (void)r.string();
-                    r.i64();
+                    dimension = r.string();
+                    packed = r.i64();
+                    present = true;
                     return r.ok;
                 }))
                 return false;
-            r.boolean();
+            r.boolean();  // tracked: the server checks the lodestone is still there; the client only needs where
+            if (stack != nullptr && present) {
+                const auto signExtend = [](std::uint64_t value, int bits) {
+                    const std::uint64_t sign = 1ull << (bits - 1);
+                    return static_cast<int>((value ^ sign) - sign);
+                };
+                const auto bits = static_cast<std::uint64_t>(packed);
+                stack->lodestone.present = true;
+                stack->lodestone.dimension = dimension == "minecraft:the_nether" ? 1 : dimension == "minecraft:the_end" ? 2 : 0;
+                stack->lodestone.x = signExtend((bits >> 38) & 0x3FFFFFFull, 26);
+                stack->lodestone.y = signExtend(bits & 0xFFFull, 12);
+                stack->lodestone.z = signExtend((bits >> 12) & 0x3FFFFFFull, 26);
+            }
             return r.ok;
+        }
     }
     return false;
 }

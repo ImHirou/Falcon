@@ -72,7 +72,8 @@ bool contextMatches(const json& when, const std::string& context) {
     return false;
 }
 
-void resolveNode(const json& node, const BlockModels* colors, ResolvedItemModel& out, int depth, const std::string& context) {
+void resolveNode(const json& node, const BlockModels* colors, ResolvedItemModel& out, int depth, const std::string& context,
+                 const ItemModelProperties& properties) {
     if (!node.is_object() || depth > 12) return;
     const std::string type = stripNamespace(node.value("type", std::string()));
     if (type == "model") {
@@ -81,8 +82,13 @@ void resolveNode(const json& node, const BlockModels* colors, ResolvedItemModel&
         part.tints = readTints(node, colors, part.fromStack);
         if (!part.model.empty()) out.parts.push_back(std::move(part));
     } else if (type == "condition") {
-        // Nothing is being used, selected or broken: the "off" branch.
-        if (const auto f = node.find("on_false"); f != node.end()) resolveNode(*f, colors, out, depth + 1, context);
+        // A compass asks whether it carries the lodestone_tracker component; anything else is not being used, selected or broken
+        // here, so it takes the "off" branch.
+        const std::string property = stripNamespace(node.value("property", std::string()));
+        const std::string component = stripNamespace(node.value("component", std::string()));
+        const bool asksLodestone = property == "has_component" && component == "lodestone_tracker" && properties.hasCompass;
+        const bool on = asksLodestone && properties.lodestone;
+        if (const auto branch = node.find(on ? "on_true" : "on_false"); branch != node.end()) resolveNode(*branch, colors, out, depth + 1, context, properties);
     } else if (type == "select") {
         const std::string property = stripNamespace(node.value("property", std::string()));
         const json* chosen = nullptr;
@@ -104,25 +110,40 @@ void resolveNode(const json& node, const BlockModels* colors, ResolvedItemModel&
                 chosen = &(*cases)[0]["model"];
             }
         }
-        if (chosen != nullptr) resolveNode(*chosen, colors, out, depth + 1, context);
+        if (chosen != nullptr) resolveNode(*chosen, colors, out, depth + 1, context, properties);
     } else if (type == "range_dispatch") {
         const json* chosen = nullptr;
+        const std::string property = stripNamespace(node.value("property", std::string()));
         if (const auto f = node.find("fallback"); f != node.end()) {
             chosen = &*f;
         } else if (const auto entries = node.find("entries"); entries != node.end() && entries->is_array()) {
-            double best = 1e300;  // the lowest threshold: a compass pointing one way, a clock at the start
-            for (const json& e : *entries) {
-                const double threshold = e.value("threshold", 0.0);
-                if (e.contains("model") && threshold < best) {
-                    best = threshold;
-                    chosen = &e["model"];
+            if (property == "compass" && properties.hasCompass) {
+                // ItemProperties.COMPASS, scaled by the model's "scale": the entry with the highest threshold not past the needle.
+                const double value = static_cast<double>(properties.compassAngle) * node.value("scale", 32.0);
+                double best = -1.0e300;
+                for (const json& e : *entries) {
+                    const double threshold = e.value("threshold", 0.0);
+                    if (e.contains("model") && threshold <= value && threshold > best) {
+                        best = threshold;
+                        chosen = &e["model"];
+                    }
+                }
+            }
+            if (chosen == nullptr) {
+                double best = 1e300;  // the lowest threshold: a clock at the start
+                for (const json& e : *entries) {
+                    const double threshold = e.value("threshold", 0.0);
+                    if (e.contains("model") && threshold < best) {
+                        best = threshold;
+                        chosen = &e["model"];
+                    }
                 }
             }
         }
-        if (chosen != nullptr) resolveNode(*chosen, colors, out, depth + 1, context);
+        if (chosen != nullptr) resolveNode(*chosen, colors, out, depth + 1, context, properties);
     } else if (type == "composite") {
         if (const auto models = node.find("models"); models != node.end() && models->is_array()) {
-            for (const json& m : *models) resolveNode(m, colors, out, depth + 1, context);
+            for (const json& m : *models) resolveNode(m, colors, out, depth + 1, context, properties);
         }
     } else if (type == "special") {
         IconPart part;
@@ -493,15 +514,27 @@ DisplayTransform defaultGui() {
 
 }  // namespace
 
-ResolvedItemModel resolveItemModel(const json& definition, const BlockModels* colors, const std::string& context) {
+ResolvedItemModel resolveItemModel(const json& definition, const BlockModels* colors, const std::string& context,
+                                   const ItemModelProperties& properties) {
     ResolvedItemModel out;
     if (!definition.is_object() || !definition.contains("model")) {
         out.missing = true;
         return out;
     }
-    resolveNode(definition["model"], colors, out, 0, context);
+    resolveNode(definition["model"], colors, out, 0, context, properties);
     if (out.parts.empty()) out.empty = true;
     return out;
+}
+
+// CompassAngleState.getRotationTowardsCompassTarget: atan2(dz, dx) / 2pi, less the way the player faces, plus a quarter turn
+// (the needle's picture points up when the target is straight ahead).
+float compassAngleFor(double px, double pz, double tx, double tz, float yawDegrees) {
+    constexpr double kTwoPi = 6.28318530717958647692;
+    double yawFraction = static_cast<double>(yawDegrees) / 360.0;
+    yawFraction -= std::floor(yawFraction);
+    double angle = std::atan2(tz - pz, tx - px) / kTwoPi + 0.75 - yawFraction;
+    angle -= std::floor(angle);
+    return static_cast<float>(angle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -568,8 +601,14 @@ std::size_t ItemIcons::readyCount() {
 }
 
 // (Callers hold renderMutex_, or are the only ones: tests.)
-const ResolvedItemModel& ItemIcons::resolved(const std::string& itemModel, const std::string& context) {
-    const std::string cacheKey = context == "gui" ? itemModel : itemModel + "|" + context;
+const ResolvedItemModel& ItemIcons::resolved(const std::string& itemModel, const std::string& context, const ItemModelProperties& properties) {
+    std::string cacheKey = context == "gui" ? itemModel : itemModel + "|" + context;
+    if (properties.hasCompass) {
+        // A compass has a picture for each of its 32 needle positions; only the frame that is showing matters here.
+        int frame = static_cast<int>(std::floor(properties.compassAngle * 32.0f + 0.5f)) % 32;
+        if (frame < 0) frame += 32;
+        cacheKey += "|compass:" + std::to_string(frame) + (properties.lodestone ? "l" : "s");
+    }
     const auto found = resolved_.find(cacheKey);
     if (found != resolved_.end()) return found->second;
     ResolvedItemModel result;
@@ -582,7 +621,7 @@ const ResolvedItemModel& ItemIcons::resolved(const std::string& itemModel, const
         if (doc.is_discarded()) {
             result.missing = true;
         } else {
-            result = resolveItemModel(doc, &models_, context);
+            result = resolveItemModel(doc, &models_, context, properties);
         }
     }
     return resolved_.emplace(cacheKey, std::move(result)).first->second;

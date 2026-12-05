@@ -319,11 +319,12 @@ float HandRenderer::equipProgress(double partialTick, bool offhand) const {
 // ---------------------------------------------------------------------------------------------------------------
 // Held items
 
-HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
+HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack, const ItemModelProperties& properties) {
     HeldModel model;
     // Resolve the item for the hand, not the menu: a spear then gives its 3D in-hand model (with its own texture and transform)
     // instead of its flat icon. The in-hand model is the same for either hand; only its display transform differs (read below).
-    const ResolvedItemModel& resolved = icons_.resolved(stack.type().itemModel, "firstperson_righthand");
+    // A compass resolves to the picture for the needle's place round its dial.
+    const ResolvedItemModel& resolved = icons_.resolved(stack.type().itemModel, "firstperson_righthand", properties);
     if (resolved.empty || resolved.parts.empty()) return model;
     const auto push = [&](std::vector<MeshVertex>& out, const std::array<std::array<float, 3>, 4>& pos, const std::array<std::array<float, 2>, 4>& uv,
                           int layer, std::uint32_t rgb, float shade) {
@@ -433,11 +434,32 @@ HandRenderer::HeldModel HandRenderer::buildHeldModel(const ItemStack& stack) {
     return model;
 }
 
-const HandRenderer::HeldModel& HandRenderer::modelFor(const ItemStack& stack) {
-    const std::string key = ItemIcons::iconKey(stack);  // (a stack with a colour of its own is a model of its own)
+const HandRenderer::HeldModel& HandRenderer::modelFor(const ItemStack& stack, const ItemModelProperties& properties) {
+    std::string key = ItemIcons::iconKey(stack);  // (a stack with a colour of its own is a model of its own)
+    if (properties.hasCompass) {                  // (a compass is a model for each needle position, so the hand's picture can turn)
+        int frame = static_cast<int>(std::floor(properties.compassAngle * 32.0f + 0.5f)) % 32;
+        if (frame < 0) frame += 32;
+        key += "|compass:" + std::to_string(frame) + (properties.lodestone ? "l" : "s");
+    }
     auto it = heldModels_.find(key);
-    if (it == heldModels_.end()) it = heldModels_.emplace(key, buildHeldModel(stack)).first;
+    if (it == heldModels_.end()) it = heldModels_.emplace(key, buildHeldModel(stack, properties)).first;
     return it->second;
+}
+
+// What a compass stack points at and how far round its needle is: the lodestone it is bound to (in this dimension), or the world
+// spawn. The needle turns with the view, as the game's ItemProperties.COMPASS does.
+static ItemModelProperties compassProperties(const ItemStack& stack, const HandFrame& frame) {
+    ItemModelProperties properties;
+    if (stack.isEmpty() || stack.type().name != "compass") return properties;
+    properties.hasCompass = true;
+    properties.lodestone = stack.lodestone.present;
+    double tx = frame.spawn[0], tz = frame.spawn[2];
+    if (properties.lodestone && stack.lodestone.dimension == frame.dimension) {
+        tx = static_cast<double>(stack.lodestone.x) + 0.5;
+        tz = static_cast<double>(stack.lodestone.z) + 0.5;
+    }
+    properties.compassAngle = compassAngleFor(frame.player[0], frame.player[2], tx, tz, frame.yaw);
+    return properties;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -521,7 +543,7 @@ void HandRenderer::render(WorldRenderer& world, const HandFrame& frame, const It
     const float equip = equipProgress(frame.partialTick, other);
     const float swayX = frame.pitch - (xBobO_ + (xBob_ - xBobO_) * static_cast<float>(frame.partialTick));
     const float swayY = frame.yaw - (yBobO_ + (yBob_ - yBobO_) * static_cast<float>(frame.partialTick));
-    const HeldModel& model = modelFor(stack);
+    const HeldModel& model = modelFor(stack, compassProperties(stack, frame));
     const float side = (frame.rightHanded ? 1.0f : -1.0f) * (other ? -1.0f : 1.0f);
     // Which arm the item is in, and so which display context the game uses: FirstPersonHandsAndItems.extractRenderState
     // picks FIRST_PERSON_RIGHT_HAND for the main arm of a right-handed player and FIRST_PERSON_LEFT_HAND otherwise (the

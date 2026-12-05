@@ -372,6 +372,24 @@ void test_item_icons_real(const std::filesystem::path& assetsRoot, const std::sh
         CHECK(sel2.parts.size() == 1 && sel2.parts[0].model == "item/b");
         const auto range = resolveItemModel(parse(R"({"model":{"type":"minecraft:range_dispatch","property":"minecraft:time","entries":[{"threshold":3.5,"model":{"type":"minecraft:model","model":"minecraft:item/c3"}},{"threshold":0.0,"model":{"type":"minecraft:model","model":"minecraft:item/c0"}}]}})"), &models);
         CHECK(range.parts.size() == 1 && range.parts[0].model == "item/c0");
+        // A compass: the condition picks the lodestone branch, the range_dispatch picks the needle's picture for the angle.
+        const auto compassDoc = parse(
+            R"({"model":{"type":"minecraft:condition","property":"minecraft:has_component","component":"minecraft:lodestone_tracker","on_false":{"type":"minecraft:range_dispatch","property":"minecraft:compass","scale":32.0,"target":"spawn","entries":[{"threshold":0.0,"model":{"type":"minecraft:model","model":"minecraft:item/compass_16"}},{"threshold":0.5,"model":{"type":"minecraft:model","model":"minecraft:item/compass_17"}},{"threshold":1.5,"model":{"type":"minecraft:model","model":"minecraft:item/compass_18"}}]},"on_true":{"type":"minecraft:model","model":"minecraft:item/compass_00"}}})");
+        const auto compassModel = [&](const ItemModelProperties& p) { return resolveItemModel(compassDoc, &models, "gui", p).parts.at(0).model; };
+        CHECK(compassModel({}) == "item/compass_16");  // no properties: the default branch
+        ItemModelProperties compassProps;
+        compassProps.hasCompass = true;
+        compassProps.compassAngle = 0.02f;  // 0.64 round: the 0.5 threshold
+        CHECK(compassModel(compassProps) == "item/compass_17");
+        compassProps.compassAngle = 1.51f / 32.0f;  // the 1.5 threshold
+        CHECK(compassModel(compassProps) == "item/compass_18");
+        compassProps.lodestone = true;
+        CHECK(compassModel(compassProps) == "item/compass_00");
+        // The needle points up when the target is straight ahead, a quarter turn clockwise when it is to the right.
+        CHECK(std::abs(compassAngleFor(0, 0, 0, -10, 180.0f)) < 1e-5f);       // north target, looking north
+        CHECK(std::abs(compassAngleFor(0, 0, 0, 10, 0.0f)) < 1e-5f);          // south target, looking south
+        CHECK(std::abs(compassAngleFor(0, 0, 10, 0, 180.0f) - 0.25f) < 1e-5f);  // east target, looking north: right
+        CHECK(std::abs(compassAngleFor(0, 0, -10, 0, 0.0f) - 0.25f) < 1e-5f);  // west target, looking south: right
         const auto comp = resolveItemModel(parse(R"({"model":{"type":"minecraft:composite","models":[{"type":"minecraft:model","model":"minecraft:item/x"},{"type":"minecraft:model","model":"minecraft:item/y","tints":[{"type":"minecraft:constant","value":-16711936},{"type":"minecraft:dye","default":-6265536}]}]}})"), &models);
         CHECK(comp.parts.size() == 2 && comp.parts[1].tints.size() == 2 && comp.parts[1].tints[0] == 0x00FF00 && comp.parts[1].tints[1] == 0xA06540);
         const auto special = resolveItemModel(parse(R"({"model":{"type":"minecraft:special","base":"minecraft:item/template_banner","model":{"type":"minecraft:banner","color":"red"}}})"), &models);

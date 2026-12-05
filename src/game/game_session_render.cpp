@@ -261,6 +261,9 @@ void GameSession::renderWorld(int framebufferWidth, int framebufferHeight) {
         frame.partialTick = partialTick_;
         frame.yaw = player_.yaw;
         frame.pitch = player_.pitch;
+        frame.player = {player_.x, player_.y, player_.z};
+        frame.spawn = spawn_;
+        frame.dimension = dimension_;
         frame.rightHanded = services_.options.mainHandRight;
         frame.sleeve = services_.options.modelParts[frame.rightHanded ? 3 : 2];  // right_sleeve, left_sleeve
         frame.brightness = static_cast<float>(services_.options.gamma);

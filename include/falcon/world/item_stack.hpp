@@ -8,9 +8,17 @@
 
 namespace falcon {
 
+// The lodestone a compass is bound to (the game's LodestoneTracker component): the dimension and the block. A compass without
+// one points at the world spawn.
+struct LodestoneTracker {
+    bool present = false;
+    int dimension = 0;  // 0 the Overworld, 1 the Nether, 2 the End
+    int x = 0, y = 0, z = 0;
+};
+
 // A pile of one kind of item, like the game's ItemStack: the item, how many, its wear, and the few "components" Falcon
-// keeps (a custom name, and the raw text of any other components, which only decides whether two stacks are alike).
-// An empty stack is Air or a count of 0 or less; any operation may leave one behind, like the game's.
+// keeps (a custom name, the lodestone a compass tracks, and the raw text of any other components, which only decides whether
+// two stacks are alike). An empty stack is Air or a count of 0 or less; any operation may leave one behind, like the game's.
 struct ItemStack {
     Item item = Item::Air;
     int count = 0;
@@ -20,6 +28,7 @@ struct ItemStack {
     std::string variantName;  // the name those components give it ("Potion of Healing"); not part of what makes stacks alike
     bool charged = false;     // a crossbow with something loaded (the charged_projectiles component is there and not empty); not part of what makes stacks alike
     int tintColor = -1;       // 0xRRGGBB from the stack's own components (dyed leather, a potion with a colour of its own), or -1: the item model's own colour then
+    LodestoneTracker lodestone;  // a compass bound to a lodestone: what its needle points at
 
     ItemStack() = default;
     explicit ItemStack(Item i, int n = 1) : item(i), count(n) {}
@@ -65,7 +74,10 @@ struct ItemStack {
 [[nodiscard]] inline bool isSameItemSameComponents(const ItemStack& a, const ItemStack& b) {
     if (a.item != b.item) return false;
     if (a.isEmpty() && b.isEmpty()) return true;
-    return a.damage == b.damage && a.customName == b.customName && a.components == b.components;
+    if (a.damage != b.damage || a.customName != b.customName || a.components != b.components) return false;
+    if (a.lodestone.present != b.lodestone.present) return false;
+    return !a.lodestone.present || (a.lodestone.dimension == b.lodestone.dimension && a.lodestone.x == b.lodestone.x &&
+                                    a.lodestone.y == b.lodestone.y && a.lodestone.z == b.lodestone.z);
 }
 
 }  // namespace falcon

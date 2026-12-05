@@ -347,7 +347,7 @@ void GameSession::interact(double dt, bool active) {
     if (!mainStack.isEmpty()) {
         mainUse = mainStack.type().blockIndex >= 0 || mainStack.type().consumable || mainStack.type().armorSlot != EquipSlot::None ||
                   !mainStack.type().spawnEntityOrDerived().empty();
-        static const char* const kUseItems[] = {"spyglass", "goat_horn", "firework_rocket", "flint_and_steel", "fire_charge", "ender_eye", "bucket", "water_bucket",
+        static const char* const kUseItems[] = {"compass", "spyglass", "goat_horn", "firework_rocket", "flint_and_steel", "fire_charge", "ender_eye", "bucket", "water_bucket",
                                                 "lava_bucket", "milk_bucket", "powder_snow_bucket", "shield", "trident", "bow", "crossbow", "fishing_rod", "lead", "brush",
                                                 "shears", "honey_bottle", "saddle", "name_tag", "bone", "item_frame", "glow_item_frame", "painting", "armor_stand",
                                                 "end_crystal", "egg", "snowball", "ender_pearl", "experience_bottle", "wind_charge", "minecart", "oak_boat"};
@@ -518,6 +518,13 @@ void GameSession::interact(double dt, bool active) {
         if (heldName == "goat_horn") {
             playWorldSound("item.goat_horn.sound.0", SoundSource::Players, 1.0f, 1.0f);
             placeCooldown_ = 7.0;
+            swingArm(useOffHand);
+            return;
+        }
+        // CompassItem.useOn: a compass used on a lodestone is bound to it and becomes a lodestone compass.
+        if (heldName == "compass" && target_ && isBlockNamed(renderer_.level().block(target_->x, target_->y, target_->z), "lodestone")) {
+            useCompassOnLodestone(useStack, target_->x, target_->y, target_->z);
+            placeCooldown_ = kRepeatDelay * 2.0;
             swingArm(useOffHand);
             return;
         }
