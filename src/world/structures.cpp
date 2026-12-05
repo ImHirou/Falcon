@@ -154,15 +154,19 @@ void Structures::pyramid(Placer& at) const {
     const Block chiseled = registry_.parse("chiseled_sandstone").value_or(cut);
     const Block chest = registry_.parse("chest").value_or(Block::Air);
     if (registry_.isAir(sandstone)) return;
-    const int oy = at.oy;
-    // The ground under the footprint, levelled to the block the pyramid stands on.
+    // The ground under the footprint: the pyramid stands on the LOWEST of it and the terrain above is left alone. Levelling every
+    // column to one height used to cut a hillside down to the base (a cliff around a flat plateau) and to raise a sandstone plinth
+    // where the ground fell away. A site whose foot would be buried too deep in a slope is not built on at all.
+    constexpr int kMaxRelief = 4;  // (blocks of ground variation the pyramid's foot may sink into)
+    int oy = at.groundAt(0, 0), highest = oy;
     for (int z = -10; z <= 10; ++z) {
         for (int x = -10; x <= 10; ++x) {
             const int ground = at.groundAt(x, z);
-            for (int y = std::max(ground + 1, oy - 8); y <= oy; ++y) at.put(x, y, z, sandstone);
-            for (int y = oy + 1; y <= ground; ++y) at.clear(x, y, z);  // (a slope: the pyramid's own body fills what it needs)
+            oy = std::min(oy, ground);
+            highest = std::max(highest, ground);
         }
     }
+    if (highest - oy > kMaxRelief) return;
     // Three tiers: 21 wide and three blocks tall, 15 wide, 9 wide, then a small cap.
     at.box(-10, oy, -10, 10, oy + 2, 10, sandstone);
     at.box(-7, oy + 3, -7, 7, oy + 5, 7, sandstone);
@@ -261,6 +265,7 @@ void Structures::decorate(Chunk& chunk, int chunkX, int chunkZ) const {
                 if (inside < 5) continue;
                 Placer at{*this, chunk, chunkX, chunkZ, ox, oy, oz, {}};
                 kind.build(*this, at);
+                if (at.edits.empty()) continue;  // (a building that found the site unfitting writes nothing)
                 at.apply();
                 if (std::getenv("FALCON_STRUCTURE_LOG") != nullptr) falcon::log::line("[structure] %s at %d %d %d\n", kind.name.c_str(), ox, oy, oz);
             }
