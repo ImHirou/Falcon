@@ -60,6 +60,39 @@ Image firstFrame(const Image& image) {
     return frame;
 }
 
+// The End portal's picture, which the data does not have: the game paints the inside of a lit portal with a starfield from a shader.
+// This is the stand-in — a near-black violet with a sprinkle of stars in it, always the same sprinkle, so the worlds agree.
+Image endPortalTile(int size) {
+    Image image;
+    image.width = image.height = size;
+    image.rgba.assign(static_cast<std::size_t>(size) * static_cast<std::size_t>(size) * 4, 0);
+    const auto put = [&](int x, int y, unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+        const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)) * 4;
+        image.rgba[i] = r;
+        image.rgba[i + 1] = g;
+        image.rgba[i + 2] = b;
+        image.rgba[i + 3] = a;
+    };
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) put(x, y, 4, 2, 12, 255);
+    }
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+    const auto next = [&]() {
+        state ^= state >> 33;
+        state *= 0xFF51AFD7ED558CCDULL;
+        state ^= state >> 33;
+        return state;
+    };
+    for (int i = 0; i < size * size / 5; ++i) {
+        const std::uint64_t r = next();
+        const int x = static_cast<int>((r >> 8) % static_cast<std::uint64_t>(size));
+        const int y = static_cast<int>((r >> 32) % static_cast<std::uint64_t>(size));
+        const unsigned char glow = static_cast<unsigned char>(150 + (r >> 56) % 106);
+        put(x, y, glow, static_cast<unsigned char>(glow * 0.75f), 255, 255);
+    }
+    return image;
+}
+
 Image resizeNearest(const Image& image, int size) {
     if (image.width == size && image.height == size) return image;
     Image out = blank(size, 0);
@@ -285,7 +318,9 @@ std::uint16_t BlockModels::layerFor(const std::string& texture) const {
     if (layers_.size() >= 4000) return 0;
     Image tile;
     Image strip;  // the whole picture, when it is a strip of animation frames
-    if (const auto bytes = resources_.readBytes(locationOf(name, "textures/", ".png"))) {
+    if (name == "end_portal") {  // (no picture in the data: see endPortalTile)
+        tile = endPortalTile(tile_);
+    } else if (const auto bytes = resources_.readBytes(locationOf(name, "textures/", ".png"))) {
         if (auto image = decodePng(*bytes); image && !image->empty()) {
             tile = resizeNearest(firstFrame(*image), tile_);
             if (image->height > image->width && image->width > 0) strip = std::move(*image);
@@ -496,6 +531,21 @@ std::shared_ptr<const BlockModels::RawModel> BlockModels::loadModel(const std::s
     }
     if (const auto elements = doc.find("elements"); elements != doc.end() && elements->is_array()) {
         raw->elements = std::make_shared<json>(*elements);
+    }
+    // The End's portal is a block the data gives no geometry for at all — the game draws its surface with a renderer of its own — so it
+    // comes out as a hole you can see the sky through. A cube of the starfield stands in for it; seen through, so it glows rather than
+    // hides what is behind it.
+    if (name == "block/end_portal" && !raw->elements) {
+        raw->textures["portal"] = "~block/end_portal";
+        const char* cube = "[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{"
+                           "\"down\":{\"texture\":\"#portal\",\"cullface\":\"down\"},"
+                           "\"up\":{\"texture\":\"#portal\",\"cullface\":\"up\"},"
+                           "\"north\":{\"texture\":\"#portal\",\"cullface\":\"north\"},"
+                           "\"south\":{\"texture\":\"#portal\",\"cullface\":\"south\"},"
+                           "\"west\":{\"texture\":\"#portal\",\"cullface\":\"west\"},"
+                           "\"east\":{\"texture\":\"#portal\",\"cullface\":\"east\"}}}]";
+        raw->elements = std::make_shared<json>(json::parse(cube, nullptr, false));
+        raw->ambientOcclusion = false;
     }
     rawModels_[name] = raw;
     return raw;
